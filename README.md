@@ -203,9 +203,17 @@ A Vercel entrega HTTPS automaticamente, então a câmera do tablet/celular funci
   Sem isso, um fundo opaco cobre a câmera e ela parece "sumir" após ~1 s.
 - **HUD:** `pointer-events: none` na camada e `pointer-events: auto` só nos painéis
   interativos; assim os botões são clicáveis e a cena continua arrastável nas áreas livres.
-- **Cena 3D:** toda a maquete fica dentro de `<a-marker preset="hiro" scale="0.35 0.35 0.35">`
-  (pista, calçadas, canteiros, árvores, postes, vagas, guarita, totem, cancela, HC-SR04,
-  veículo e carros estacionados). A câmera do AR.js fica **fora** do marcador.
+- **Cena 3D:** toda a maquete fica dentro de `<a-marker preset="hiro">`, dentro de
+  `#ancora-ar` com `scale="0.06 0.06 0.06"` (pista, calçadas, canteiros, árvores, postes,
+  vagas, guarita, totem, cancela, HC-SR04, veículo e carros estacionados). A câmera do
+  AR.js fica **fora** do marcador.
+  No AR.js, 1 unidade = 1 lado do marcador impresso (~8 cm). A escala vai na âncora
+  (entidade filha) e **nunca** no `<a-marker>`: o AR.js reescreve a matriz do marcador a
+  cada frame e anula o `scale` posto nele. Com a maquete em tamanho real a câmera do
+  celular ficava dentro da maquete.
+- **Fundo do render:** o AR.js deixa o buffer do WebGL opaco. O bootstrap do modo AR
+  chama `renderer.setClearColor(0x000000, 0)` em `renderstart`/`loaded`; sem isso o canvas
+  cobre o vídeo e a cena aparece sobre um fundo preto.
 - **Inspeção por toque:** o clique no canvas usa `THREE.Raycaster` e ignora os feixes
   translúcidos (`data-ignorar-inspecao`), para selecionar o componente correto.
 - **Performance:** ~90 primitivas, sem sombras, sem pós-processamento. O carro usa um único

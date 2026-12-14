@@ -16,7 +16,8 @@
    - <video> do AR.js em z-index -2 e canvas em z-index -1;
    - NENHUMA tag <a-sky> (qualquer fundo opaco esconderia a webcam);
    - câmera do AR.js EXPLÍCITA: <a-entity camera> FORA do marcador;
-   - todo o mundo 3D fica DENTRO de <a-marker preset="hiro" scale="0.35 ...">.
+   - todo o mundo 3D fica DENTRO de <a-marker preset="hiro">, dentro de uma
+     âncora com escala reduzida (#ancora-ar).
 --------------------------------------------------------------------------------
  VERSÕES DOS CDNs (testadas em conjunto):
    - A-Frame 1.4.2 -> https://aframe.io/releases/1.4.2/aframe.min.js
@@ -122,11 +123,20 @@
 
     <!-- ----------------------------------------------------------------------
          3.3 MARCADOR HIRO
-         Todo o conteúdo 3D fica DENTRO do marcador. A escala 0,35 otimiza o
-         tamanho da maquete sobre o marcador impresso.
+         Todo o conteúdo 3D fica DENTRO do marcador. No AR.js 1 unidade = 1 lado
+         do marcador impresso (~8 cm). A maquete tem 10 x 8 m de mundo, então a
+         escala 0,06 em #ancora-ar deixa a maquete com ~0,6 unidade (uns 5 cm),
+         inteira sobre o marcador.
+         A escala fica na âncora (entidade filha), NUNCA no <a-marker>: o AR.js
+         escreve a matriz de posição/rotação/escala do marcador a cada frame e
+         anula qualquer scale posto nele. Com a maquete em tamanho real a câmera
+         do celular ficava DENTRO dela e parecia que nada aparecia.
          ---------------------------------------------------------------------- -->
-    <a-marker id="marcador-hiro" preset="hiro" scale="0.35 0.35 0.35"
+    <a-marker id="marcador-hiro" preset="hiro"
               smooth="true" smoothCount="4" emitevents="true">
+
+      <!-- Âncora de escala: deixa a maquete do tamanho do marcador. -->
+      <a-entity id="ancora-ar" scale="0.06 0.06 0.06">
 
       <a-entity id="mundo-ar" scale="1 1 1">
 
@@ -382,6 +392,8 @@
         </a-entity>
 
       </a-entity><!-- /#mundo-ar -->
+
+      </a-entity><!-- /#ancora-ar -->
     </a-marker>
 
     <!-- 3.4 CÂMERA DO AR.js — FORA do marcador (exigência do AR.js).
@@ -808,6 +820,21 @@
         }
       } else {
         document.body.classList.add('modo-ar');
+
+        /* O AR.js deixa o buffer do WebGL com fundo opaco. Assim o canvas
+           cobre o vídeo da câmera e a maquete 3D aparece sobre um fundo
+           preto. Forçar o clear transparente (alpha 0) devolve a imagem da
+           webcam atrás do render. */
+        var garantirCanvasTransparente = function () {
+          if (!CENA.renderer) { return; }
+          CENA.renderer.setClearColor(0x000000, 0);
+          CENA.renderer.setClearAlpha(0);
+        };
+        CENA.addEventListener('renderstart', garantirCanvasTransparente);
+        CENA.addEventListener('loaded', garantirCanvasTransparente);
+        window.setTimeout(garantirCanvasTransparente, 1000);
+        window.setTimeout(garantirCanvasTransparente, 3000);
+
         if (elModo) { elModo.textContent = 'AR — marcador Hiro'; }
       }
 

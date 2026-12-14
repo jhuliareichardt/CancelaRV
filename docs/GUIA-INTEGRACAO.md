@@ -187,7 +187,8 @@ Estes elementos vieram do painel técnico da Julia e são atualizados por `scrip
 | `#cena-ar` | `<a-scene>` | Raiz A-Frame/AR.js | Victor (eventos `loaded`, `renderstart`) |
 | `#camera-ar` | `<a-entity camera>` | Câmera controlada pelo AR.js (fica **fora** do marcador) | — (removida no modo `?ar=0`) |
 | `#marcador-hiro` | `<a-marker preset="hiro">` | Âncora do AR (emite `markerFound` / `markerLost`) | Victor (avisos no HUD) |
-| `#mundo-ar` | `<a-entity scale="1 1 1">` | Grupo raiz do mundo 3D (a escala 0,35 fica no `<a-marker>`) | Victor (slider de escala) / João |
+| `#ancora-ar` | `<a-entity scale="0.06 0.06 0.06">` | Âncora de escala dentro do `<a-marker>` (o AR.js anula `scale` posto no próprio marcador) | Victor / João |
+| `#mundo-ar` | `<a-entity scale="1 1 1">` | Grupo raiz do mundo 3D (filho de `#ancora-ar`) | Victor (slider de escala) / João |
 | `#pista`, `#faixa-rolamento` | `<a-box>` | Base do estacionamento (10 × 8 m) | Julia (textura) |
 | `#guarita` | `<a-box>` | Guarita / posto de controle | Julia (textura) |
 | `#totem` | `<a-box>` | Totem de controle | Julia (textura) |

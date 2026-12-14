@@ -77,25 +77,26 @@ cancela-rv/                        <- raiz do repositório (= raiz publicada no 
 
 | ID | `data-acao` | Comportamento esperado |
 |---|---|---|
-| `#btn-acesso-autorizado` | `acesso-autorizado` | Simula tag RFID válida + placa válida → LED verde, braço abre, evento `acesso_permitido` |
-| `#btn-acesso-negado` | `acesso-negado` | Simula tag/placa inválida → LED vermelho, braço não abre, evento `acesso_negado` |
-| `#btn-obstaculo` | `obstaculo` | Simula distância < 5 cm → alerta + feixe vermelho + bloqueio de fechamento (`objeto_bloqueando`) |
-| `#btn-reset` | `reset` | Volta ao estado inicial (braço fechado, LED neutro, HUD limpo, veículo reposicionado) |
+| `#btn-tag1` | `tag1` | Tag válida `B3 28 BD 40` → LED HIGH, bip duplo, braço 0°→90°, evento `acesso_permitido` |
+| `#btn-tag2` | `tag2` | Tag válida `86 7F D0 19` → mesma rotina de abertura e registro JSON |
+| `#btn-ler-placa` | `ler-placa` | LPR/OCR valida `ABC-1D23`, destaca o feixe e libera o acesso (LPR + RFID) |
+| `#btn-nao-cadastrada` | `tag-invalida` | Tag `FF 12 9A 04` → braço permanece 0°, LED vermelho, bip longo e `acesso_negado` |
+| `#btn-obstaculo` | `obstaculo` | Distância 3,2 cm → alerta, feixe vermelho e trava anti-esmagamento (`objeto_bloqueando`) |
+| `#btn-liberar` | `liberar` | Volta a 54,0 cm, fecha em segurança (0°) e publica `cancela_fechada` |
 
 > Todos são `<button type="button">` dentro de `<nav class="hud__controles">`.
-> Reprograme os textos à vontade; **não altere os IDs**.
+> O grid é **2×3** no desktop (3 colunas × 2 linhas) e 2 colunas em telas estreitas.
 
 ### 3.2 Leitura / escrita no HUD (Victor)
 
 | ID | Tipo | Conteúdo esperado | Observação |
 |---|---|---|---|
-| `#hud-status` | texto | `AGUARDANDO`, `LIBERADO`, `NEGADO`, `BLOQUEADO` | Victor também pode usar minúsculas; o CSS estiliza por `data-status` no pai |
+| `#hud-status` | texto | `CANCELA FECHADA`, `CANCELA ABERTA`, `BLOQUEIO ANTI-ESMAGAMENTO` | o CSS estiliza por `data-status` no pai (`fechada`, `aberta`, `bloqueio`, `negado`) |
 | `#hud-status-detalhe` | texto | frase curta de contexto | opcional |
 | `#hud-placa` | texto | `ABC-1D23` | usar `data-vazio="true"` quando não houver leitura |
-| `#hud-distancia` | texto | `132 cm` / `4 cm` | sempre com unidade |
-| `#hud-rfid` | texto | UID da tag (`A1:B2:C3:D4`) | opcional |
+| `#hud-distancia` | texto | `54.0 cm` / `3.2 cm` | sempre com unidade |
+| `#hud-rfid` | texto | UID/tag (`B3 28 BD 40`) | opcional |
 | `#hud-evento` | texto | `acesso_permitido`, `acesso_negado`, `cancela_fechada`, `objeto_bloqueando` | espelha os tópicos `ctw/cancela/eventos` |
-| `#hud-lista-eventos` | `<ol>` | inserir `<li class="hud__log-item">` | remover `li.hud__log-item--vazio` no 1º evento |
 
 ### 3.3 Estados (Victor escreve, Jhulia estiliza)
 
@@ -186,7 +187,7 @@ Estes elementos vieram do painel técnico da Julia e são atualizados por `scrip
 | `#cena-ar` | `<a-scene>` | Raiz A-Frame/AR.js | Victor (eventos `loaded`, `renderstart`) |
 | `#camera-ar` | `<a-entity camera>` | Câmera controlada pelo AR.js (fica **fora** do marcador) | — (removida no modo `?ar=0`) |
 | `#marcador-hiro` | `<a-marker preset="hiro">` | Âncora do AR (emite `markerFound` / `markerLost`) | Victor (avisos no HUD) |
-| `#mundo-ar` | `<a-entity scale="0.15 …">` | Grupo raiz do mundo 3D (escala global do AR) | Victor (slider de escala) / João |
+| `#mundo-ar` | `<a-entity scale="1 1 1">` | Grupo raiz do mundo 3D (a escala 0,35 fica no `<a-marker>`) | Victor (slider de escala) / João |
 | `#pista`, `#faixa-rolamento` | `<a-box>` | Base do estacionamento (10 × 8 m) | Julia (textura) |
 | `#guarita` | `<a-box>` | Guarita / posto de controle | Julia (textura) |
 | `#totem` | `<a-box>` | Totem de controle | Julia (textura) |

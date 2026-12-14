@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENAI CENTROWEG — Sistema Inteligente de Controle de Acesso IoT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Viewport 3D -->
+  <div id="cena-3d"></div>
+
+  <!-- Interface HUD Sobreposta -->
+  <div class="hud-layer">
+    <!-- HEADER -->
+    <header class="glass-panel pointer-auto">
+      <div class="brand-group">
+        <div class="brand-icon">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="10" rx="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            <circle cx="12" cy="16" r="1"/>
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <h1>SENAI CENTROWEG — Sistema Inteligente de Controle de Acesso</h1>
+          <div class="brand-sub">
+            <span class="pulse-dot"></span>
+            <span>ESP32 • Sistema Anti-Esmagamento • Câmera LPR</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="cam-controls" aria-label="Predefinições de Câmera">
+          <button class="cam-btn active" id="cam-geral" onclick="setCameraPreset('geral')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            Visão Geral
+          </button>
+          <button class="cam-btn" id="cam-cancela" onclick="setCameraPreset('cancela')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+            Foco Cancela &amp; Sensores
+          </button>
+          <button class="cam-btn" id="cam-aerea" onclick="setCameraPreset('aerea')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            Vista Aérea
+          </button>
+        </div>
+
+        <button class="mute-btn" id="btn-mute" onclick="toggleMute()" title="Ativar/Silenciar Buzzer (GPIO 12)">
+          <svg id="icon-sound-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="icon-sound-off" style="display:none;" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <span id="mute-label">Buzzer Ativo</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- PAINÉIS LATERAIS -->
+    <div class="middle-panels">
+      <!-- Painel de Inspeção (Esquerda) -->
+      <aside id="painel-info" class="glass-panel pointer-auto">
+        <div class="panel-kicker">
+          <span class="kicker-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            Lista de Hardware ESP32
+          </span>
+          <span id="info-badge" class="proto-badge">ESP32 • IoT</span>
+        </div>
+        <h2 id="info-titulo">Prototipagem IoT — Controle de Acesso</h2>
+        <p id="info-desc">Clique sobre os componentes da cena 3D para inspecionar pinagens e especificações do relatório.</p>
+
+        <button class="gpio-toggle-btn" onclick="togglePinoutDrawer()">
+          <span>Tabela 1: Mapeamento de GPIOs (ESP32)</span>
+          <span id="gpio-arrow">▼</span>
+        </button>
+
+        <div id="gpio-drawer" class="gpio-drawer">
+          <table class="gpio-table">
+            <thead>
+              <tr>
+                <th>Componente</th>
+                <th>Pino</th>
+                <th>ESP32</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>RFID MFRC522</td><td>SDA / SS</td><td class="gpio-pin">GPIO 5</td></tr>
+              <tr><td>RFID MFRC522</td><td>RST</td><td class="gpio-pin">GPIO 22</td></tr>
+              <tr><td>RFID MFRC522</td><td>SCK</td><td class="gpio-pin">GPIO 18</td></tr>
+              <tr><td>RFID MFRC522</td><td>MOSI</td><td class="gpio-pin">GPIO 23</td></tr>
+              <tr><td>RFID MFRC522</td><td>MISO</td><td class="gpio-pin">GPIO 19</td></tr>
+              <tr><td>HC-SR04</td><td>TRIG</td><td class="gpio-pin">GPIO 4</td></tr>
+              <tr><td>HC-SR04</td><td>ECHO</td><td class="gpio-pin">GPIO 34</td></tr>
+              <tr><td>Servomotor SG90</td><td>Sinal PWM</td><td class="gpio-pin">GPIO 13</td></tr>
+              <tr><td>LED Status</td><td>Ânodo (+)</td><td class="gpio-pin">GPIO 2</td></tr>
+              <tr><td>Buzzer Sonoro</td><td>Sinal (+)</td><td class="gpio-pin">GPIO 12</td></tr>
+              <tr><td>Câmera LPR</td><td>UART / Serial</td><td class="gpio-pin">RX2 / TX2</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="inspect-hint">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l4-4 4 4"/><path d="M9 5v14"/><path d="M19 15l-4 4-4-4"/><path d="M15 19V5"/></svg>
+          Arraste para girar • Scroll para zoom • Clique para inspecionar
+        </div>
+      </aside>
+
+      <!-- Status & Telemetria (Direita) -->
+      <aside class="telemetry-stack pointer-auto">
+        <div id="badge-status" class="glass-panel status-closed">
+          <span class="status-led"></span>
+          <span id="status-texto">CANCELA FECHADA</span>
+        </div>
+
+        <div class="glass-panel sensor-card">
+          <div class="sensor-header">
+            <span class="sensor-title">Ultrassônico HC-SR04 (40 kHz)</span>
+            <span id="distancia-valor" class="sensor-value">54.0 cm</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-threshold" title="Limite de Segurança: 5.0 cm"></div>
+            <div id="distancia-barra" class="meter-fill" style="width: 90%;"></div>
+          </div>
+          <div class="meter-scale">
+            <span>0 cm</span>
+            <span style="color: #f59e0b; font-weight: 600;">▲ Trava: 5.0 cm</span>
+            <span>60 cm</span>
+          </div>
+        </div>
+
+        <!-- Indicadores Visuais de LED (GPIO 2) e Buzzer (GPIO 12) -->
+        <div class="actuators-row">
+          <div class="glass-panel actuator-pill">
+            <span id="hud-led-dot" class="actuator-dot"></span>
+            <div class="actuator-meta">
+              <span class="actuator-name">LED (GPIO 2)</span>
+              <span id="hud-led-state" class="actuator-state">LOW (0V)</span>
+            </div>
+          </div>
+          <div class="glass-panel actuator-pill">
+            <span id="hud-buzzer-dot" class="actuator-dot"></span>
+            <div class="actuator-meta">
+              <span class="actuator-name">Buzzer (GPIO 12)</span>
+              <span id="hud-buzzer-state" class="actuator-state">STANDBY</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- DOCK INFERIOR: CONTROLES & TERMINAL SERIAL / NODE-RED -->
+    <footer class="glass-panel bottom-dock pointer-auto">
+      <div class="botoes">
+        <button class="action-btn btn-auth btn-span-2" onclick="aproximarTagAutorizada('B3 28 BD 40')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>Tag 1 Autorizada</span>
+        </button>
+
+        <button class="action-btn btn-auth btn-span-2" onclick="aproximarTagAutorizada('86 7F D0 19')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>Tag 2 Autorizada</span>
+        </button>
+
+        <button class="action-btn btn-lpr btn-span-2" onclick="simularLeituraPlaca('ABC-1D23')" style="background: rgba(14, 165, 233, 0.16); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Ler Placa (ABC-1D23)</span>
+        </button>
+
+        <button class="action-btn btn-deny btn-span-2" onclick="aproximarTagNegada()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          <span>Tag Não Cadastrada</span>
+        </button>
+
+        <button class="action-btn btn-obs btn-span-2" onclick="simularObstaculo()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Obstáculo (&lt; 5 cm)</span>
+        </button>
+
+        <button class="action-btn btn-free btn-span-2" onclick="liberarPassagem()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+          <span>Liberar Passagem</span>
+        </button>
+      </div>
+
+      <div class="mqtt-console">
+        <div class="console-bar">
+          <div class="console-dots">
+            <span></span><span></span><span></span>
+            <strong style="margin-left: 6px; color: #94a3b8;">NODE-RED SERIAL IN</strong>
+          </div>
+          <span>nó: debug 1 • JSON</span>
+        </div>
+        <div id="terminal-logs"></div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>

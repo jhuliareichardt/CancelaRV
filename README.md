@@ -44,8 +44,19 @@ python -m http.server 8000
 - Inspeção 3D: `http://localhost:8000/?ar=0`
 - AR: `http://localhost:8000/` (a câmera funciona em `localhost`)
 
-> Não abra o `index.html` com duplo clique (`file://`): os modelos glTF e o AR.js
-> precisam de um servidor HTTP.
+### 1.4 No tablet
+
+O layout foi ajustado para tablets (iPad, Galaxy Tab e similares):
+
+- **Retrato**: o HUD vira modo compacto; a ficha técnica abre pelo botão **Ficha técnica**.
+- **Paisagem (modo AR)**: a ficha técnica começa recolhida para não cobrir a câmera;
+  o botão **Ficha técnica** a abre sobre a cena.
+- **Toque**: os botões de simulação têm alvo mínimo de 48 px e o hover não "gruda".
+- **Tela cheia**: adicione a página à tela inicial (Safari: *Compartilhar → Adicionar à Tela de Início*;
+  Chrome: *menu → Adicionar à tela inicial*). Ela abre sem as barras do navegador.
+
+> Em tablet, a câmera também exige **HTTPS**. O domínio da Vercel já entrega HTTPS.
+> Segure o tablet na horizontal para ver a pista inteira sem cortes.
 
 ---
 
@@ -74,6 +85,7 @@ CancelaRV/
 ├─ index.html                    # página única: HUD + cena WebAR + bootstrap
 ├─ style.css                     # identidade visual, camadas e responsividade
 ├─ script.js                     # simulação IoT, anti-esmagamento e telemetria
+├─ vercel.json                   # deploy estático + cache dos modelos glTF
 ├─ README.md                     # este documento
 ├─ LICENSE
 ├─ assets/
@@ -133,12 +145,25 @@ https://ar-js-org.github.io/AR.js/data/images/hiro.png
 3. **Branch:** `main` · **Folder:** `/ (root)` → **Save**.
 4. Aguarde 1–3 minutos e ative **Enforce HTTPS**.
 
-### Vercel
+### Vercel (domínio próprio ou `*.vercel.app`)
 
-1. Importe o repositório `CancelaRV`.
-2. Framework preset: **Other** (site estático).
-3. Build command: vazio · Output directory: `.` (raiz).
-4. Deploy. A Vercel já entrega HTTPS, então a câmera funciona no celular.
+O projeto é 100% estático — não há build. O `vercel.json` já define cache dos `.glb` e
+o MIME `model/gltf-binary`.
+
+1. Acesse <https://vercel.com/new> e conecte sua conta do GitHub.
+2. Selecione o repositório **CancelaRV** (é preciso ter acesso a ele; se necessário, faça um *fork*).
+3. **Framework Preset:** `Other` · **Root Directory:** `.` (raiz).
+4. **Build Command:** vazio · **Output Directory:** vazio (ou `.`).
+5. **Branch:** `main` (padrão) — é a branch que contém a versão WebAR unificada.
+6. Clique em **Deploy**. Em ~1 minuto você recebe uma URL `https://cancela-rv.vercel.app`
+   (ou similar), já com HTTPS.
+
+**Domínio próprio:** em *Project → Settings → Domains → Add*, informe o domínio.
+- Domínio raiz (`cancelarv.com.br`): registro **A** para `76.76.21.21`.
+- Subdomínio (`ar.cancelarv.com.br`): **CNAME** para `cname.vercel-dns.com`.
+- Ou troque os *nameservers* do domínio para os da Vercel (configuração automática).
+
+A Vercel entrega HTTPS automaticamente, então a câmera do tablet/celular funciona.
 
 ---
 

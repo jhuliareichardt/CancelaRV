@@ -95,6 +95,8 @@ a-scene canvas.a-canvas {
   z-index: 10;
   width: 100%;
   height: 100%;
+  /* dvh evita que a barra de endereço do Safari/iPad corte o dock inferior. */
+  height: 100dvh;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -1299,6 +1301,58 @@ body.modo-ar .cam-controls {
 
   .hud__titulo {
     font-size: 0.82rem;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   TABLET (861–1180 px) EM MODO AR
+   A câmera é o foco: a ficha técnica começa recolhida e o botão "Ficha
+   técnica" fica disponível para abri-la sobre a cena. No modo inspeção a
+   ficha continua visível (útil para ler a tabela de GPIOs).
+   -------------------------------------------------------------------------- */
+@media (min-width: 861px) and (max-width: 1180px) {
+  #painel-info {
+    width: 300px;
+  }
+
+  .hud__telemetria {
+    width: 300px;
+  }
+
+  body.modo-ar #btn-ficha {
+    display: inline-flex;
+  }
+
+  body.modo-ar #painel-info {
+    display: none;
+    position: fixed;
+    top: 76px;
+    left: 12px;
+    z-index: 30;
+    width: 330px;
+    max-height: calc(100dvh - 210px);
+    background: var(--glass-bg-strong);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  }
+
+  body.modo-ar.ficha-aberta #painel-info {
+    display: flex;
+  }
+}
+
+/* Superfícies de toque (tablet/celular): alvos maiores e sem hover "preso". */
+@media (pointer: coarse) {
+  .action-btn {
+    min-height: 48px;
+  }
+
+  .cam-btn,
+  .btn-icone {
+    min-height: 38px;
+  }
+
+  .action-btn:hover {
+    transform: none;
   }
 }
 

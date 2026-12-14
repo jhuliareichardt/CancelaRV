@@ -90,20 +90,22 @@
        --------------------------------------------------------------------------
        - "preset=hiro" está no <a-marker>: rastreamento por marcador 3x3.
        - "embedded" evita que o A-Frame force tela cheia em iframes/desktop.
-       - "loading-screen: false" porque o HUD já comunica o carregamento.
-       - Em ?ar=0 o bootstrap remove o marcador e promove #mundo-ar para a cena.
-       - logarithmicDepthBuffer DEVE ficar false: o material SDF do <a-text>
-         do A-Frame 1.4 não implementa log-depth (texto da placa sumiria).
+       - renderer alpha: true -> o canvas fica TRANSPARENTE e o vídeo da webcam
+         (camada -2, definida no style.css) aparece atrás da cena 3D.
+       - NÃO existe <a-sky>: qualquer fundo opaco esconderia a câmera.
+       - A câmera do AR.js é uma entidade explícita <a-entity camera> FORA do
+         marcador (padrão oficial do AR.js). No modo ?ar=0 o bootstrap a remove
+         e cria a câmera virtual de inspeção.
+       - Não use logarithmicDepthBuffer: o <a-text> do A-Frame 1.4 usa material
+         SDF e o texto da placa desapareceria.
        ========================================================================== -->
   <a-scene
     id="cena-ar"
     class="cena"
     embedded
-    loading-screen="enabled: false"
     vr-mode-ui="enabled: false"
-    device-orientation-permission-ui="enabled: false"
-    renderer="antialias: true; logarithmicDepthBuffer: false"
-    arjs="sourceType: webcam; debugUIEnabled: false; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3">
+    renderer="alpha: true; antialias: true;"
+    arjs="sourceType: webcam; debugUIEnabled: false;">
 
     <!-- ----------------------------------------------------------------------
          3.1 ASSETS (Julia)
@@ -347,6 +349,12 @@
 
       </a-entity><!-- /#mundo-ar -->
     </a-marker>
+
+    <!-- 3.4 CÂMERA DO AR.js (fora do marcador — exigência do AR.js).
+         O AR.js controla posição/rotação desta câmera conforme o marcador.
+         No modo inspeção (?ar=0) o bootstrap remove esta entidade e adiciona
+         um rig com câmera virtual, evitando duas câmeras ativas. -->
+    <a-entity id="camera-ar" camera></a-entity>
   </a-scene>
 
   <!-- ==========================================================================
@@ -681,10 +689,17 @@
         CENA.appendChild(MUNDO);
         MARCADOR.parentNode.removeChild(MARCADOR);
 
-        /* 2) Fundo opaco porque não há vídeo de câmera atrás da cena. */
+        /* 2) Remove a câmera do AR.js: sem marcador ela não é controlada e
+              disputaria o render com a câmera virtual criada abaixo. */
+        var cameraAr = document.getElementById('camera-ar');
+        if (cameraAr && cameraAr.parentNode) {
+          cameraAr.parentNode.removeChild(cameraAr);
+        }
+
+        /* 3) Fundo opaco porque não há vídeo de câmera atrás da cena. */
         CENA.setAttribute('background', 'color: #090d16; transparent: false');
 
-        /* 3) Câmera virtual dentro de um "rig": o rig guarda a pose e o
+        /* 4) Câmera virtual dentro de um "rig": o rig guarda a pose e o
               look-controls gira apenas a câmera local. */
         rigPreview = document.createElement('a-entity');
         rigPreview.setAttribute('id', 'rig-preview');
@@ -704,7 +719,7 @@
         rigPreview.appendChild(cam);
         CENA.appendChild(rigPreview);
 
-        /* 4) HUD: rótulo e link para voltar ao modo AR. */
+        /* 5) HUD: rótulo e link para voltar ao modo AR. */
         if (elModo) { elModo.textContent = 'Inspeção 3D — sem câmera'; }
         if (elAlternar) {
           elAlternar.setAttribute('href', './');

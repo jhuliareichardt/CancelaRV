@@ -171,13 +171,17 @@ A Vercel entrega HTTPS automaticamente, então a câmera do tablet/celular funci
 
 - **Versões fixas e compatíveis:** A-Frame **1.4.2** + AR.js **3.4.5**. Não atualize apenas
   um dos dois (A-Frame 1.5+ quebra a sessão de câmera do AR.js 3.4.x).
-- **`logarithmicDepthBuffer: false`** é obrigatório: o material SDF do `<a-text>` do A-Frame
-  1.4 não implementa log-depth e o texto da placa desapareceria.
+- **Não habilite `logarithmicDepthBuffer`** (fica desligado por padrão): o material SDF do
+  `<a-text>` do A-Frame 1.4 não implementa log-depth e o texto da placa desapareceria.
 - **AR.js só é carregado no modo AR** (`?ar=1`, padrão). No modo `?ar=0` a cena usa câmera
-  virtual, sem pedir permissão de webcam.
-- **Camadas do HUD:** o canvas fica em `z-index: 0`; o HUD em `z-index: 10` com
-  `pointer-events: none`; apenas os painéis interativos usam `pointer-events: auto`.
-  Assim os botões são clicáveis e a cena continua arrastável nas áreas livres.
+  virtual, sem pedir permissão de webcam, e a câmera do AR.js (`#camera-ar`) é removida.
+- **Correção da câmera (AR.js):** a cena usa `renderer="alpha: true"` e **não** possui
+  `<a-sky>`. A ordem de camadas é: vídeo da webcam `z-index: -2`; canvas `.a-canvas`
+  `z-index: -1`; cena `0`; HUD `10`. `html`, `body` e `.a-canvas` são transparentes e o
+  `<video>` injetado pelo AR.js é fixado em tela cheia com `object-fit: cover`.
+  Sem isso, um fundo opaco cobre a câmera e ela parece "sumir" após ~1 s.
+- **HUD:** `pointer-events: none` na camada e `pointer-events: auto` só nos painéis
+  interativos; assim os botões são clicáveis e a cena continua arrastável nas áreas livres.
 - **Performance:** ~50 primitivas, sem sombras, sem pós-processamento. O carro usa um único
   glTF de ~170 KB.
 - **Acessibilidade:** HUD com `aria-live`, `role="alert"` no anti-esmagamento e botões
@@ -204,6 +208,7 @@ Consulte a licença original de cada asset antes de reutilizá-lo fora deste pro
 |---|---|---|
 | Tela preta no celular | Página em HTTP | Publicar em HTTPS (Pages/Vercel) ou usar `localhost` |
 | Câmera não é solicitada | Permissão negada ou bloqueada | Liberar a câmera nas configurações do navegador |
+| Câmera aparece e some após ~1 s | Fundo opaco sobre o vídeo do AR.js ou CSS em cache | Recarregar sem cache; manter `html`, `body` e `.a-canvas` transparentes (seção 1 do `style.css`) |
 | Cena treme ou “flutua” | Pouca luz / marcador brilhante | Papel fosco, ~80 mm, luz difusa |
 | Marcador não é detectado | Conteúdo fora do `<a-marker>` ou `.patt` bloqueado | Conferir o console e manter o mundo dentro de `#marcador-hiro` |
 | Texto da placa invisível | `logarithmicDepthBuffer: true` | Manter **false** |

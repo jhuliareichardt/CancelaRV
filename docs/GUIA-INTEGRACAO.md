@@ -184,6 +184,7 @@ Estes elementos vieram do painel técnico da Julia e são atualizados por `scrip
 | ID | Elemento | Função | Quem usa |
 |---|---|---|---|
 | `#cena-ar` | `<a-scene>` | Raiz A-Frame/AR.js | Victor (eventos `loaded`, `renderstart`) |
+| `#camera-ar` | `<a-entity camera>` | Câmera controlada pelo AR.js (fica **fora** do marcador) | — (removida no modo `?ar=0`) |
 | `#marcador-hiro` | `<a-marker preset="hiro">` | Âncora do AR (emite `markerFound` / `markerLost`) | Victor (avisos no HUD) |
 | `#mundo-ar` | `<a-entity scale="0.15 …">` | Grupo raiz do mundo 3D (escala global do AR) | Victor (slider de escala) / João |
 | `#pista`, `#faixa-rolamento` | `<a-box>` | Base do estacionamento (10 × 8 m) | Julia (textura) |
@@ -287,6 +288,12 @@ Motivos técnicos (não “desfazer” sem entender):
 3. **`logarithmicDepthBuffer` desligado** — o material SDF do `<a-text>` do A-Frame 1.4 não
    implementa o log-depth: com ele ligado, o texto da placa ficava “atrás” da chapa.
    Por isso a câmera define `near: 0.05` / `far: 500`.
+4. **Câmera/HTML transparentes** — a cena usa `renderer="alpha: true"` e não tem `<a-sky>`.
+   O vídeo do AR.js fica em `z-index: -2` (`position: fixed; object-fit: cover`) e o canvas
+   em `z-index: -1`. `html`, `body` e `.a-canvas` são transparentes. Sem essa ordem, um fundo
+   opaco cobre a webcam e a câmera “some” após ~1 s.
+5. **Câmera explícita** — `<a-entity id="camera-ar" camera>` fica fora do marcador (padrão
+   AR.js). No modo `?ar=0` ela é removida para não disputar o render com a câmera virtual.
 
 ---
 

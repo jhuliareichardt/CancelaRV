@@ -25,14 +25,17 @@ Victor, Julia e Jhulia trabalham **apenas** pelos contratos das seções 3 a 6.
 
 ```
 cancela-rv/                        <- raiz do repositório (= raiz publicada no Pages)
-├─ index.html                      <- João (WebAR + cena + HUD)
-├─ style.css                       <- Jhulia
-├─ script.js                       <- Victor
-├─ README.md                       <- Jhulia
+├─ index.html                      <- João (WebAR + cena + HUD unificado)
+├─ style.css                       <- Jhulia (layout, tema, responsividade)
+├─ script.js                       <- Victor (simulação + telemetria)
+├─ README.md                       <- Jhulia (documentação oficial)
 ├─ .nojekyll                       <- opcional: impede o Jekyll de ignorar pastas com "_"
 ├─ docs/
 │  ├─ GUIA-INTEGRACAO.md           <- este documento (João)
-│  └─ marcador-hiro.pdf            <- opcional: marcador pronto para impressão (Julia)
+│  ├─ marcador-hiro.pdf            <- opcional: marcador pronto para impressão (Julia)
+│  └─ legado/
+│     ├─ projeto-vr-threejs.html   <- protótipo Three.js anterior (referência)
+│     └─ README-projeto-vr.md      <- registro da entrega 3D da Julia
 └─ assets/
    ├─ marcadores/
    │  ├─ hiro.png                  <- marcador oficial do AR.js (imprimir ~80 mm)
@@ -44,7 +47,10 @@ cancela-rv/                        <- raiz do repositório (= raiz publicada no 
    │  ├─ carro-pintura.jpg         <- #tx-carro
    │  └─ logo-senai.png            <- #tx-logo
    ├─ modelos/
-   │  └─ veiculo.glb               <- opcional (substitui a carroceria de primitivas)
+   │  ├─ carro-sedan.glb           <- #mdl-carro (EM USO no veículo de teste)
+   │  ├─ camera-seguranca.glb      <- opcional (catalogado)
+   │  ├─ estacionamento.glb        <- opcional (catalogado)
+   │  └─ bar.glb                   <- opcional (catalogado)
    ├─ sons/
    │  ├─ beep-ok.mp3               <- #sfx-ok
    │  ├─ beep-erro.mp3             <- #sfx-erro
@@ -105,27 +111,37 @@ cancela-rv/                        <- raiz do repositório (= raiz publicada no 
 | `#hud-alternar-modo` | `href` | preenchido pelo bootstrap (`?ar=0` ↔ `./`) |
 | `body` | `class` | `modo-ar` \| `modo-inspecao` (útil para esconder HUD/dicas) |
 
-### 3.4 Classes que Jhulia deve estilizar
+### 3.4 Classes do HUD (já estilizadas em `style.css`)
 
 ```
-.hud                      #hud (contêiner fixo sobre a cena)
-.hud__topo                .hud__identidade   .hud__eyebrow
-.hud__titulo              .hud__titulo-destaque  .hud__subtitulo
-.hud__conexao             .hud__conexao-led
+.hud / .hud-layer          #hud (contêiner fixo, pointer-events: none)
+.pointer-auto              painéis interativos (pointer-events: auto)
+.glass-panel               cartão translúcido com blur
 
-.hud__conteudo            .hud__cartao      .hud__cartao--status
-.hud__cartao--alerta      .hud__cartao--log .hud__cartao-titulo
-.hud__status              .hud__status-detalhe
-.hud__metricas            .hud__metrica
-.hud__alerta-texto
-.hud__log                 .hud__log-item    .hud__log-item--vazio
+.hud__topo                 .hud__identidade   .hud__marca
+.hud__eyebrow              .hud__titulo       .hud__titulo-destaque
+.hud__subtitulo            .hud__acoes        .hud__conexao  .hud__conexao-led
+.btn-icone                 .cam-controls      .cam-btn
 
-.hud__controles           .hud__controles-titulo   .hud__botoes
-.btn                      .btn--autorizado  .btn--negado
-.btn--obstaculo           .btn--reset
+.hud__conteudo             .middle-panels
+#painel-info               .panel-kicker      .kicker-label  .proto-badge
+.gpio-toggle-btn           .gpio-drawer       .gpio-table    .hud__specs
+.hud__telemetria           .telemetry-stack
 
-.hud__rodape              .hud__modo        .hud__alternar-modo
-.hud__dica                .hud__aviso
+.hud__cartao               .hud__cartao--status  .hud__cartao--alerta
+.hud__cartao--log          .hud__cartao-titulo
+.status-badge              .status-led           .hud__status
+.hud__status-detalhe       .hud__metricas        .hud__metrica
+.sensor-card               .meter-track          .meter-fill    .meter-threshold
+.actuators-row             .actuator-pill        .actuator-dot
+.hud__alerta-texto         .hud__log             .hud__log-item
+.hud__log-item--vazio
+
+.bottom-dock               .hud__controles       .hud__controles-titulo
+.hud__botoes               .action-btn           .btn-auth / .btn-deny
+.btn-obs / .btn-free       .mqtt-console         #terminal-logs
+.hud__rodape-info          .hud__modo            .hud__alternar-modo
+.hud__dica                 .hud__aviso
 ```
 
 **Sugestão de CSS por estado** (combina com o que o Victor escreve):
@@ -138,9 +154,26 @@ cancela-rv/                        <- raiz do repositório (= raiz publicada no 
 [data-vazio="true"] { opacity: .45; }
 ```
 
-> O `index.html` traz apenas um **CSS de emergência** (≈10 linhas, no `<head>`) para o canvas não
-> estourar a viewport antes do `style.css` carregar. Ele vem **antes** do `<link>` de propósito:
-> qualquer regra equivalente do `style.css` vence por ordem de cascata.
+> Na versão unificada o **CSS de emergência foi removido**: o `style.css` já é entregue
+> completo e carregado no `<head>`, imediatamente após os CDNs. As camadas (`z-index` e
+> `pointer-events`) estão na seção 1 do CSS: canvas em `z-index: 0`, HUD em `z-index: 10`
+> com `pointer-events: none`, e apenas os painéis interativos com `pointer-events: auto`.
+
+### 3.5 IDs complementares da interface unificada
+
+Estes elementos vieram do painel técnico da Julia e são atualizados por `script.js`
+(sincronização de telemetria) ou pelo bootstrap do `index.html`:
+
+| ID | Função | Quem atualiza |
+|---|---|---|
+| `#distancia-valor` / `#distancia-barra` | Leitura e barra do HC-SR04 (0–60 cm, trava em 5 cm) | `script.js` |
+| `#hud-led-dot` / `#hud-led-state` | Indicador do LED (GPIO 2) | `script.js` |
+| `#hud-buzzer-dot` / `#hud-buzzer-state` | Indicador do buzzer (GPIO 12) | `script.js` |
+| `#terminal-logs` | Console JSON dos payloads Node-RED/MQTT | `script.js` |
+| `#btn-mute` / `#mute-label` | Liga/desliga o áudio do buzzer | `script.js` |
+| `#btn-gpio` / `#gpio-drawer` / `#gpio-arrow` | Gaveta da Tabela 1 (GPIOs) | bootstrap |
+| `#btn-ficha` | Abre a ficha técnica em telas pequenas | bootstrap |
+| `#cam-geral` / `#cam-cancela` / `#cam-aerea` | Presets de câmera (modo `?ar=0`) | bootstrap |
 
 ---
 
@@ -167,8 +200,9 @@ cancela-rv/                        <- raiz do repositório (= raiz publicada no 
 | `#camera-lpr` / `#cabeca-lpr` | `<a-entity>` | Câmera LPR (yaw / pitch) | Victor (giro opcional) |
 | `#campo-visao-lpr` | `<a-cone>` | Campo de visão da câmera | Victor (destacar/ocultar) |
 | `#veiculo-3d` | `<a-entity>` | **Grupo do veículo** (anime a posição) | Victor |
-| `#carroceria` | `<a-box>` | Carroceria | Julia (textura) / substituível por glTF |
-| `#placa-veiculo` | `<a-box>` | Chapa da placa | Julia |
+| `#modelo-carro` | `<a-gltf-model>` | Modelo glTF do carro (`#mdl-carro`) | Julia |
+| `#carroceria-fallback` | `<a-entity visible="false">` | Carroceria de primitivas exibida se o `.glb` falhar | João |
+| `#placa-veiculo` | `<a-box>` | Chapa da placa (sobre o para-choque do modelo) | Julia |
 | `#texto-placa-3d` | `<a-text>` | **Placa dinâmica** | Victor |
 | `#luz-ambiente`, `#luz-sol`, `#luz-preenchimento` | `<a-entity light>` | Iluminação fixa (sem sombras, por performance) | — |
 
@@ -185,7 +219,7 @@ Totem / RFID ........ x = -2,10 · z = -1,60 (face útil para +X)
 Guarita ............. x = -3,60 · z = -2,60
 HC-SR04 ............. x = +1,05 (poste) · sensor y = 0,95 · aponta para -X
 Câmera LPR .......... x = +2,20 · z = +0,30 · y = 2,45
-Veículo (centro) .... x = -0,70 · z = -3,10 · frente em +Z (placa em z local 1,815)
+Veículo (centro) .... x = -0,70 · z = -3,10 · frente em +Z (placa em z local 1,672)
 Faixa de parada ..... z = -0,60 · eixo da pista em x = -0,70
 ```
 
@@ -276,7 +310,7 @@ Depois, no elemento correspondente, troque `color` por:
 | `tx-asfalto` | `#pista`, `#faixa-rolamento` |
 | `tx-concreto` | `#guarita` |
 | `tx-totem` | `#totem` |
-| `tx-carro` | `#carroceria` |
+| `tx-carro` | `#modelo-carro` (opcional — o glTF já traz o material próprio) |
 | `tx-logo` | painel/placa do totem (opcional) |
 
 > Use JPG ≤ 1024 px e ≤ 300 KB por textura (peso importa no celular).
@@ -306,18 +340,27 @@ https://ar-js-org.github.io/AR.js/data/images/hiro.png
 Tocar em Victor: `document.querySelector('#sfx-ok').components.sound.playSound()`
 (ou `playSound()` via entidade `<a-entity sound="src: #sfx-ok">`).
 
-### 5.4 Modelo glTF (opcional)
+### 5.4 Modelo glTF do veículo (implementado)
 
-Se for substituir a carroceria por um modelo:
+O carro de teste usa o arquivo `assets/modelos/carro-sedan.glb`:
 
 ```html
+<a-assets>
+  <a-asset-item id="mdl-carro" src="./assets/modelos/carro-sedan.glb"></a-asset-item>
+</a-assets>
+
 <a-entity id="veiculo-3d" position="-0.70 0 -3.10">
-  <a-gltf-model src="#mdl-veiculo" position="0 0 0" rotation="0 180 0" scale="0.01 0.01 0.01"></a-gltf-model>
+  <a-gltf-model id="modelo-carro" src="#mdl-carro" scale="1 1 1"></a-gltf-model>
+  <!-- fallback de primitivas, visível somente se o .glb falhar -->
+  <a-entity id="carroceria-fallback" visible="false"> ... </a-entity>
 </a-entity>
 ```
 
-**Nunca remova `#veiculo-3d`** — é o grupo que o Victor anima. Ajuste a rotação interna até a
-frente do modelo apontar para **+Z** (mesma convenção da placa em `z = 1.815`).
+- O modelo já está em escala métrica (1,64 × 1,12 × 3,31 m) e com a **frente para +Z**,
+  mesma convenção da placa (`z` local **1,672**).
+- **Nunca remova `#veiculo-3d`** — é o grupo que o Victor anima.
+- Os modelos `camera-seguranca.glb`, `estacionamento.glb` e `bar.glb` estão catalogados em
+  `assets/modelos/` e podem ser ativados como `<a-gltf-model>` quando a equipe quiser.
 
 ---
 
@@ -404,7 +447,7 @@ O Pages republica sozinho em ~1 min. Se o celular “grudar” na versão antiga
 
 - [ ] `style.css` e `script.js` existem na raiz (senão o console mostra 404 — esperado só durante o desenvolvimento).
 - [ ] Nenhum arquivo do projeto usa caminho absoluto (`/assets/...`).
-- [ ] Nomes de arquivos **sem acento e sem espaço** (`veiculo.glb`, `beep-ok.mp3`).
+- [ ] Nomes de arquivos **sem acento e sem espaço** (`carro-sedan.glb`, `beep-ok.mp3`).
 - [ ] `index.html` abre em `?ar=0` sem erro no console (além dos 404 de CSS/JS enquanto não entregues).
 - [ ] Botões disparam os estados no HUD (`data-status`) e no 3D (`#led-status`, `#braco-cancela`).
 - [ ] `#braco-cancela` vai de `0 0 0` para `0 0 90` e volta.

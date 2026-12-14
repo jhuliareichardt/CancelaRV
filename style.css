@@ -1,0 +1,1314 @@
+/* =============================================================================
+   PROJETO .....: Sistema Inteligente de Controle de Acesso para Estacionamentos
+                  com Sistema Anti-Esmagamento — Gêmeo Digital / WebAR
+   DISCIPLINA ..: Realidade Virtual aplicada à Simulação Industrial — MA77 / SENAI
+   RESPONSÁVEL .: Jhulia Gabriela Torres Reichardt (identidade visual / CSS)
+                  Revisão de integração: João Vitor Kasteller Debeterco
+   ARQUIVO .....: style.css
+   -----------------------------------------------------------------------------
+   ORGANIZAÇÃO DESTE ARQUIVO
+     1. Variáveis, reset e camadas (canvas 3D x HUD)
+     2. Cabeçalho (marca, conexão, ações, presets, mute)
+     3. Painéis centrais (ficha técnica + telemetria)
+     4. Status, métricas, sensor ultrassônico e atuadores
+     5. Alerta anti-esmagamento e histórico de eventos
+     6. Dock inferior (botões + console JSON + rodapé)
+     7. Aviso flutuante e acessibilidade
+     8. Responsividade (tablet e celular)
+   -----------------------------------------------------------------------------
+   REGRAS DE OURO DE LAYER (não remover)
+     - a-scene/canvas ......... z-index 0  (fundo, recebe arrastar/olhar)
+     - .hud-layer ............. z-index 10 (capa, pointer-events: none)
+     - .pointer-auto .......... pointer-events: auto (somente o que é clicável)
+     - #hud-aviso ............. z-index 40 (sempre acima de tudo)
+   Assim os botões funcionam e a cena continua arrastável nas áreas livres.
+   ========================================================================== */
+
+/* =============================================================================
+   1. VARIÁVEIS, RESET E CAMADAS
+   ========================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --bg-deep: #090d16;
+  --glass-bg: rgba(13, 19, 33, 0.80);
+  --glass-bg-strong: rgba(10, 15, 27, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent-amber: #f59e0b;
+  --accent-emerald: #10b981;
+  --accent-rose: #ef4444;
+  --accent-sky: #0ea5e9;
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-deep);
+}
+
+body {
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  width: 100vw;
+  overflow: hidden;
+  position: relative;
+  /* O HUD não deve selecionar texto por acidente; logs reativam abaixo. */
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A cena A-Frame ocupa a viewport e fica SEMPRE atrás do HUD. */
+a-scene,
+#cena-ar {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+/* O canvas do A-Frame recebe o arrastar/olhar no modo inspeção. */
+a-scene canvas.a-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Camada do HUD: cobre a tela, mas deixa os cliques atravessarem. */
+.hud-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Só os painéis/controles declarados recebem cliques. */
+.pointer-auto {
+  pointer-events: auto;
+}
+
+/* Elementos marcados com hidden pelo JS do Victor. */
+[hidden] {
+  display: none !important;
+}
+
+/* =============================================================================
+   2. CABEÇALHO
+   ========================================================================== */
+.glass-panel {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 12px 32px -4px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 0 var(--glass-highlight);
+  border-radius: 14px;
+}
+
+.hud__topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  flex-shrink: 0;
+}
+
+.hud__identidade {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hud__marca {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(245, 158, 11, 0.15));
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.hud__titulos {
+  min-width: 0;
+}
+
+.hud__eyebrow {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hud__titulo {
+  margin: 1px 0 0;
+  font-size: 0.98rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+}
+
+.hud__titulo-destaque {
+  color: #fbbf24;
+}
+
+.hud__subtitulo {
+  margin: 2px 0 0;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.hud__acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- conexão */
+.hud__conexao {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  white-space: nowrap;
+}
+
+.hud__conexao-led {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #64748b;
+  box-shadow: 0 0 8px currentColor;
+}
+
+#hud-conexao[data-estado="inicializando"] .hud__conexao-led {
+  background: #f59e0b;
+  animation: pulso 1.4s infinite;
+}
+
+#hud-conexao[data-estado="conectado"] .hud__conexao-led {
+  background: var(--accent-emerald);
+}
+
+#hud-conexao[data-estado="erro"] .hud__conexao-led {
+  background: var(--accent-rose);
+}
+
+@keyframes pulso {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+/* ------------------------------------------------------ botões de ícone */
+.btn-icone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.btn-icone:hover {
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.btn-icone:focus-visible,
+.cam-btn:focus-visible,
+.action-btn:focus-visible,
+.gpio-toggle-btn:focus-visible,
+.hud__alternar-modo:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Alternância dos ícones de som (mostrado/escondido por classe) */
+.btn-icone .icone-mudo { display: none; }
+.btn-icone.muted .icone-mudo { display: inline; }
+.btn-icone.muted #icon-sound-on { display: none; }
+.btn-icone.muted {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+/* ------------------------------------------------------- presets câmera */
+.cam-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.cam-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+
+.cam-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cam-btn.active {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+/* No AR a câmera é a do celular: presets não fazem sentido. */
+body.modo-ar .cam-controls {
+  display: none;
+}
+
+/* A ficha só precisa do botão em telas pequenas. */
+@media (min-width: 861px) {
+  body.modo-inspecao #btn-ficha,
+  body.modo-ar #btn-ficha {
+    display: none;
+  }
+}
+
+/* =============================================================================
+   3. PAINÉIS CENTRAIS
+   ========================================================================== */
+.hud__conteudo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* --------------------------------------------------------- ficha técnica */
+#painel-info {
+  width: 340px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+  transition: border-color 0.25s, transform 0.25s;
+}
+
+#painel-info::-webkit-scrollbar,
+.hud__telemetria::-webkit-scrollbar {
+  width: 6px;
+}
+
+#painel-info::-webkit-scrollbar-thumb,
+.hud__telemetria::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 99px;
+}
+
+.panel-kicker {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.kicker-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.proto-badge {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(14, 165, 233, 0.35);
+  white-space: nowrap;
+}
+
+#painel-info h2 {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.3;
+  color: #fbbf24;
+}
+
+#painel-info p {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+/* Gaveta de GPIOs */
+.gpio-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  background: rgba(14, 165, 233, 0.12);
+  color: #7dd3fc;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.gpio-toggle-btn:hover {
+  background: rgba(14, 165, 233, 0.22);
+  color: #fff;
+}
+
+.gpio-drawer {
+  display: none;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(4, 8, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+}
+
+.gpio-drawer.open {
+  display: block;
+}
+
+.gpio-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.gpio-table th {
+  padding-bottom: 4px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gpio-table td {
+  padding: 3px 2px;
+  color: #cbd5e1;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.gpio-pin {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+/* Lista-resumo dos subsistemas */
+.hud__specs {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.71rem;
+  color: #cbd5e1;
+}
+
+.hud__specs li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+}
+
+.hud__specs strong {
+  color: #7dd3fc;
+  min-width: 70px;
+  font-size: 0.66rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.inspect-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.67rem;
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------ telemetria */
+.hud__telemetria {
+  width: 330px;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+
+.hud__cartao {
+  padding: 11px 13px;
+}
+
+.hud__cartao-titulo {
+  margin: 0 0 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* =============================================================================
+   4. STATUS, MÉTRICAS, SENSOR E ATUADORES
+   ========================================================================== */
+#hud-painel {
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+
+.status-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.status-led {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #64748b;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background 0.25s, box-shadow 0.25s;
+}
+
+.hud__status {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #e2e8f0;
+}
+
+.hud__status-detalhe {
+  margin: 4px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Estados escritos pelo script.js em #hud-painel[data-status] --------------- */
+#hud-painel[data-status="autorizado"] {
+  border-color: rgba(16, 185, 129, 0.5);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.15), 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+}
+
+#hud-painel[data-status="autorizado"] .hud__status { color: #6ee7b7; }
+#hud-painel[data-status="autorizado"] .status-led {
+  background: var(--accent-emerald);
+  box-shadow: 0 0 12px var(--accent-emerald);
+}
+
+#hud-painel[data-status="negado"] {
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+#hud-painel[data-status="negado"] .hud__status { color: #fca5a5; }
+#hud-painel[data-status="negado"] .status-led {
+  background: var(--accent-rose);
+  box-shadow: 0 0 12px var(--accent-rose);
+}
+
+#hud-painel[data-status="bloqueio"] {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+#hud-painel[data-status="bloqueio"] .hud__status { color: #fcd34d; }
+#hud-painel[data-status="bloqueio"] .status-led {
+  background: var(--accent-amber);
+  box-shadow: 0 0 14px var(--accent-amber);
+  animation: pulso 0.8s infinite;
+}
+
+/* Métricas (placa, distância, RFID, evento) */
+.hud__metricas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.hud__metrica {
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.hud__metrica dt {
+  font-size: 0.58rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hud__metrica dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+/* Victor marca campos vazios com data-vazio="true" */
+[data-vazio="true"] {
+  opacity: 0.45;
+}
+
+/* -------------------------------------------------- sensor ultrassônico */
+.sensor-card {
+  padding: 11px 14px;
+}
+
+.sensor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.sensor-title {
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.sensor-value {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #38bdf8;
+  transition: color 0.25s;
+}
+
+.sensor-value.danger {
+  color: #fbbf24;
+}
+
+.meter-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.meter-threshold {
+  position: absolute;
+  left: 8.33%; /* 5 cm de 60 cm */
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  z-index: 2;
+  background: var(--accent-amber);
+}
+
+.meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s;
+}
+
+.meter-fill.danger {
+  background: linear-gradient(90deg, #ef4444, #f59e0b);
+}
+
+.meter-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--text-muted);
+}
+
+.meter-limit {
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ atuadores */
+.actuators-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.actuator-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  font-size: 0.7rem;
+  min-width: 0;
+}
+
+.actuator-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #334155;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.actuator-dot.led-on {
+  background: var(--accent-emerald);
+  border-color: #6ee7b7;
+  box-shadow: 0 0 12px var(--accent-emerald);
+}
+
+.actuator-dot.led-warn {
+  background: var(--accent-amber);
+  border-color: #fde68a;
+  box-shadow: 0 0 12px var(--accent-amber);
+  animation: pulso 0.7s infinite;
+}
+
+.actuator-dot.led-erro {
+  background: var(--accent-rose);
+  border-color: #fca5a5;
+  box-shadow: 0 0 12px var(--accent-rose);
+}
+
+.actuator-dot.buzzer-active {
+  background: var(--accent-amber);
+  border-color: #fde68a;
+  box-shadow: 0 0 14px var(--accent-amber);
+  animation: pulso 0.25s infinite;
+}
+
+.actuator-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.actuator-name {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.actuator-state {
+  font-family: var(--font-mono);
+  font-size: 0.61rem;
+  color: var(--text-secondary);
+}
+
+/* =============================================================================
+   5. ALERTA ANTI-ESMAGAMENTO E HISTÓRICO
+   ========================================================================== */
+#hud-alerta {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.55), rgba(69, 26, 3, 0.55));
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25), 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+}
+
+#hud-alerta .hud__cartao-titulo {
+  color: #fca5a5;
+  margin-bottom: 4px;
+}
+
+.hud__alerta-texto {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: #fecaca;
+}
+
+.hud__cartao--log {
+  min-height: 74px;
+}
+
+.hud__log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.hud__log-item {
+  padding: 5px 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.45);
+  border-left: 2px solid rgba(56, 189, 248, 0.5);
+  overflow-wrap: anywhere;
+}
+
+.hud__log-item--vazio {
+  color: var(--text-muted);
+  background: transparent;
+  border-left-color: transparent;
+  font-style: italic;
+}
+
+/* =============================================================================
+   6. DOCK INFERIOR
+   ========================================================================== */
+.bottom-dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 9px 14px;
+  padding: 11px 14px;
+  align-items: center;
+  background: var(--glass-bg-strong);
+  flex-shrink: 0;
+}
+
+.hud__controles {
+  min-width: 0;
+}
+
+.hud__controles-titulo {
+  margin: 0 0 6px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.hud__botoes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.18s, filter 0.18s, box-shadow 0.18s;
+}
+
+.action-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.action-btn span {
+  min-width: 0;
+}
+
+.action-btn small {
+  display: block;
+  font-size: 0.58rem;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.action-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.12);
+}
+
+.action-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-auth {
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26), rgba(5, 150, 105, 0.14));
+}
+
+.btn-deny {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.26), rgba(185, 28, 28, 0.14));
+}
+
+.btn-obs {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(217, 119, 6, 0.14));
+}
+
+.btn-free {
+  color: #bae6fd;
+  border-color: rgba(14, 165, 233, 0.45);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.26), rgba(2, 132, 199, 0.14));
+}
+
+/* ------------------------------------------------------- console JSON */
+.mqtt-console {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  height: 92px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(4, 7, 15, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.console-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.console-bar strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.console-dots {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.console-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.console-dots span:nth-child(1) { background: #ef4444; }
+.console-dots span:nth-child(2) { background: #f59e0b; }
+.console-dots span:nth-child(3) { background: #10b981; }
+
+#terminal-logs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+  user-select: text;
+}
+
+#terminal-logs::-webkit-scrollbar {
+  width: 5px;
+}
+
+#terminal-logs::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 99px;
+}
+
+.log-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  color: #94a3b8;
+}
+
+.log-line.latest {
+  color: #f8fafc;
+}
+
+.log-time {
+  margin-right: 6px;
+  color: #475569;
+}
+
+.log-vazio {
+  color: #475569;
+  font-style: italic;
+}
+
+/* ------------------------------------------------------- rodapé do HUD */
+.hud__rodape-info {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+
+.hud__rodape-info p {
+  margin: 0;
+}
+
+.hud__modo strong {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.hud__alternar-modo {
+  color: #7dd3fc;
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hud__alternar-modo:hover {
+  text-decoration: underline;
+}
+
+.hud__dica {
+  color: var(--text-muted);
+  flex: 1 1 260px;
+  text-align: right;
+}
+
+/* =============================================================================
+   7. AVISO FLUTUANTE E ACESSIBILIDADE
+   ========================================================================== */
+.hud__aviso {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  z-index: 40;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.94);
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.7);
+  pointer-events: auto;
+}
+
+.hud__aviso p {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: #fff;
+}
+
+/* Aviso de leitor de tela (visualmente oculto) */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* =============================================================================
+   8. RESPONSIVIDADE
+   ========================================================================== */
+@media (max-width: 1060px) {
+  .bottom-dock {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+
+  .mqtt-console {
+    height: 82px;
+  }
+
+  .hud__conteudo {
+    gap: 10px;
+  }
+}
+
+@media (max-width: 860px) {
+  .hud-layer {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .hud__topo {
+    padding: 8px 10px;
+  }
+
+  .hud__subtitulo,
+  .hud__eyebrow {
+    display: none;
+  }
+
+  .hud__titulo {
+    font-size: 0.86rem;
+  }
+
+  /* Ficha técnica vira painel sobreposto controlado por #btn-ficha */
+  #painel-info {
+    display: none;
+    position: fixed;
+    inset: 70px 8px 42vh 8px;
+    z-index: 30;
+    width: auto;
+    max-height: none;
+    background: var(--glass-bg-strong);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  }
+
+  body.ficha-aberta #painel-info {
+    display: flex;
+  }
+
+  .hud__telemetria {
+    width: 300px;
+    margin-left: auto;
+  }
+
+  .hud__conteudo {
+    align-items: flex-start;
+  }
+
+  .hud__status {
+    font-size: 0.95rem;
+  }
+
+  .hud__botoes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .action-btn {
+    padding: 7px 8px;
+    font-size: 0.68rem;
+  }
+
+  .action-btn small {
+    font-size: 0.55rem;
+  }
+
+  .hud__dica {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .hud__identidade {
+    gap: 8px;
+  }
+
+  .hud__marca {
+    width: 32px;
+    height: 32px;
+  }
+
+  .hud__conexao {
+    max-width: 46vw;
+    overflow: hidden;
+  }
+
+  #hud-conexao-texto {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .btn-icone__texto,
+  #mute-label {
+    display: none;
+  }
+
+  .btn-icone {
+    padding: 7px;
+  }
+
+  .hud__telemetria {
+    width: 100%;
+    max-height: 100%;
+  }
+
+  /* Em celular o log ocupa espaço demais; o console JSON já mostra o evento. */
+  .hud__cartao--log {
+    display: none;
+  }
+
+  .hud__metricas {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .bottom-dock {
+    grid-template-columns: 1fr;
+    padding: 9px 10px;
+    gap: 7px;
+    max-height: 44vh;
+    overflow-y: auto;
+  }
+
+  .mqtt-console {
+    height: 74px;
+  }
+
+  .hud__rodape-info {
+    font-size: 0.62rem;
+  }
+}
+
+/* Telas com pouca altura: o console JSON já substitui o histórico. */
+@media (max-height: 700px) {
+  .hud__cartao--log {
+    display: none;
+  }
+}
+
+/* Paisagem curta: prioriza status + sensor, esconde indicadores redundantes. */
+@media (max-height: 600px) {
+  .actuators-row {
+    display: none;
+  }
+
+  .hud__subtitulo,
+  .hud__eyebrow {
+    display: none;
+  }
+}
+
+/* Telas muito baixas (paisagem em celular): evita empilhar tudo */
+@media (max-height: 560px) {
+  .hud__cartao--log,
+  #painel-info,
+  .hud__subtitulo {
+    display: none;
+  }
+
+  .bottom-dock {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+
+  .hud__titulo {
+    font-size: 0.82rem;
+  }
+}
+
+/* Respeita quem prefere menos animação */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

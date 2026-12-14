@@ -53,6 +53,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnNegado = document.getElementById('btn-acesso-negado');
     const btnObstaculo = document.getElementById('btn-obstaculo');
     const btnReset = document.getElementById('btn-reset');
+    const btnMute = document.getElementById('btn-mute');
+
+    // HUD complementar (painéis técnicos unificados — ex-Projeto_VR)
+    const distanciaValor = document.getElementById('distancia-valor');
+    const distanciaBarra = document.getElementById('distancia-barra');
+    const hudLedDot = document.getElementById('hud-led-dot');
+    const hudLedState = document.getElementById('hud-led-state');
+    const hudBuzzerDot = document.getElementById('hud-buzzer-dot');
+    const hudBuzzerState = document.getElementById('hud-buzzer-state');
+    const terminalLogs = document.getElementById('terminal-logs');
   
     // ==========================================================================
     // 2. BANCO DE CREDENCIAIS CADASTRADAS (PAR RFID MFRC522 + PLACA LPR)
@@ -79,7 +89,9 @@ document.addEventListener('DOMContentLoaded', () => {
       timerFechamento: null,
       timerReavaliacao: null,
       intervaloAlarme: null,
-      audioCtx: null
+      audioCtx: null,
+      somMudo: false,
+      timerBuzzerHud: null
     };
   
     // ==========================================================================
@@ -98,6 +110,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   
     function tocarBuzzer(tipo) {
+      // Respeita o botão "Buzzer ativo/mudo" do HUD (integração da interface).
+      if (estado.somMudo) return;
+
+      // Sinaliza o atuador no painel (independe de áudio externo existir).
+      sinalizarBuzzerHud(tipo);
+
       // Tenta tocar áudio externo se Julia tiver registrado em <a-assets>
       const mapaSfx = {
         ok: '#sfx-ok',
@@ -183,6 +201,99 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         elemento.removeAttribute('data-vazio');
       }
+
+      // Ponte com o painel de telemetria do HC-SR04 (barra de 0 a 60 cm).
+      if (elemento === hudDistancia) {
+        atualizarBarraDistancia(valor, vazio);
+      }
+    }
+
+    /**
+     * Atualiza a barra do sensor ultrassônico e destaca a zona de perigo.
+     * @param {string} valorTexto Texto exibido no HUD (ex.: "3.2 cm").
+     * @param {boolean} vazio     true quando não há leitura válida.
+     */
+    function atualizarBarraDistancia(valorTexto, vazio = false) {
+      if (!distanciaValor || !distanciaBarra) return;
+
+      const cm = vazio ? NaN : parseFloat(String(valorTexto).replace(',', '.'));
+      const valido = Number.isFinite(cm);
+
+      distanciaValor.textContent = vazio ? '— cm' : valorTexto;
+
+      const pct = valido ? Math.min(100, Math.max(3, (cm / 60) * 100)) : 0;
+      distanciaBarra.style.width = `${pct}%`;
+
+      const bloqueado = valido && cm < 5;
+      distanciaValor.classList.toggle('danger', bloqueado);
+      distanciaBarra.classList.toggle('danger', bloqueado);
+    }
+
+    /**
+     * Espelha o payload JSON no console do dock inferior (Node-RED / MQTT).
+     * Mantém no máximo 6 linhas para não crescer indefinidamente.
+     */
+    function registrarTerminal(payloadObj) {
+      if (!terminalLogs) return;
+
+      const placeholder = terminalLogs.querySelector('.log-vazio');
+      if (placeholder) placeholder.remove();
+
+      const hora = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+      const linha = document.createElement('div');
+      linha.className = 'log-line latest';
+
+      const carimbo = document.createElement('span');
+      carimbo.className = 'log-time';
+      carimbo.textContent = `[${hora}]`;
+
+      linha.appendChild(carimbo);
+      linha.appendChild(document.createTextNode(JSON.stringify(payloadObj)));
+
+      Array.from(terminalLogs.children).forEach((el) => el.classList.remove('latest'));
+      terminalLogs.appendChild(linha);
+
+      while (terminalLogs.children.length > 6) {
+        terminalLogs.removeChild(terminalLogs.firstElementChild);
+      }
+      terminalLogs.scrollTop = terminalLogs.scrollHeight;
+    }
+
+    /**
+     * Reflete no painel de atuadores a cor aplicada ao LED 3D (GPIO 2).
+     * Verde = liberado · âmbar = bloqueio · vermelho = acesso negado.
+     */
+    function atualizarLedHud(corHex) {
+      if (!hudLedDot || !hudLedState) return;
+
+      hudLedDot.classList.remove('led-on', 'led-warn', 'led-erro');
+      const cor = String(corHex).toLowerCase();
+
+      if (cor === '#00e676') {
+        hudLedDot.classList.add('led-on');
+        hudLedState.textContent = 'HIGH (3.3V)';
+      } else if (cor === '#ffc107') {
+        hudLedDot.classList.add('led-warn');
+        hudLedState.textContent = 'ALERTA';
+      } else {
+        hudLedDot.classList.add('led-erro');
+        hudLedState.textContent = 'HIGH — NEGADO';
+      }
+    }
+
+    /** Pisca o indicador do buzzer (GPIO 12) por ~380 ms a cada bipe. */
+    function sinalizarBuzzerHud(tipo) {
+      if (!hudBuzzerDot || !hudBuzzerState) return;
+
+      hudBuzzerDot.classList.add('buzzer-active');
+      hudBuzzerState.textContent =
+        tipo === 'ok' ? 'BEEP OK' : tipo === 'erro' ? 'BEEP ERRO' : 'ALARME';
+
+      if (estado.timerBuzzerHud) clearTimeout(estado.timerBuzzerHud);
+      estado.timerBuzzerHud = setTimeout(() => {
+        hudBuzzerDot.classList.remove('buzzer-active');
+        hudBuzzerState.textContent = estado.somMudo ? 'MUDO' : 'STANDBY';
+      }, 380);
     }
   
     function registrarEventoNodeRed(descricao, payloadObj) {
@@ -193,7 +304,10 @@ document.addEventListener('DOMContentLoaded', () => {
   
       const jsonFormatado = JSON.stringify(payloadComTimestamp);
       console.info('[Node-RED MQTT]', jsonFormatado);
-  
+
+      // Espelha o mesmo payload no console JSON do dock inferior.
+      registrarTerminal(payloadComTimestamp);
+
       if (!hudListaEventos) return;
   
       // Remove o placeholder inicial no primeiro evento
@@ -243,6 +357,9 @@ document.addEventListener('DOMContentLoaded', () => {
         roughness: 0.4,
         metalness: 0.0
       });
+
+      // Espelha a cor no indicador do painel de atuadores.
+      atualizarLedHud(corHex);
     }
   
     function atualizarTotem3D(texto) {
@@ -608,6 +725,33 @@ document.addEventListener('DOMContentLoaded', () => {
     btnNegado?.addEventListener('click', simularAcessoNegado);
     btnObstaculo?.addEventListener('click', alternarObstaculo);
     btnReset?.addEventListener('click', resetarSistema);
-  
+
+    // Controle de áudio do buzzer (o estado visual continua funcionando).
+    if (btnMute) {
+      btnMute.addEventListener('click', () => {
+        estado.somMudo = !estado.somMudo;
+        btnMute.classList.toggle('muted', estado.somMudo);
+        btnMute.setAttribute('aria-pressed', String(estado.somMudo));
+
+        const rotulo = document.getElementById('mute-label');
+        if (rotulo) {
+          rotulo.textContent = estado.somMudo ? 'Buzzer mudo' : 'Buzzer ativo';
+        }
+
+        if (estado.somMudo) {
+          pararAlarmeContinuo();
+          if (hudBuzzerState) hudBuzzerState.textContent = 'MUDO';
+        } else {
+          if (hudBuzzerState) hudBuzzerState.textContent = 'STANDBY';
+          if (estado.obstaculoAtivo) iniciarAlarmeContinuo();
+        }
+      });
+    }
+
+    // Estado inicial coerente com a cena (LED verde, sem leitura de distância).
+    atualizarLedHud('#00e676');
+    atualizarBarraDistancia('— cm', true);
+    registrarTerminal({ topico: 'ctw/cancela/status', status: 'online' });
+
     configurarStatusConexao();
   });

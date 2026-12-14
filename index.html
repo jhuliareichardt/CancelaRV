@@ -1,37 +1,32 @@
 <!DOCTYPE html>
 <!--
 ================================================================================
- PROJETO .....: Sistema Inteligente de Controle de Acesso para Estacionamentos
-                com Sistema Anti-Esmagamento — Gêmeo Digital / WebAR
+ PROJETO .....: SENAI CENTROWEG — Sistema Inteligente de Controle de Acesso
+                (Estacionamento com Sistema Anti-Esmagamento) — Gêmeo Digital WebAR
  DISCIPLINA ..: Realidade Virtual aplicada à Simulação Industrial — MA77 / SENAI
- EQUIPE ......: João Vitor Kasteller Debeterco  (WebAR / A-Frame / AR.js / HUD)
+ EQUIPE ......: João Vitor Kasteller Debeterco  (WebAR / A-Frame / AR.js / integração)
                 Victor Gabriel Kostetzer        (script.js / simulação IoT / Node-RED)
                 Jhulia Gabriela Torres Reichardt (style.css / README / identidade visual)
                 Julia Aldrovandi Ferreira        (cena 3D / assets / fichas técnicas)
- ARQUIVO .....: index.html — versão unificada (interface + cena + integração)
+ ARQUIVO .....: index.html — versão final (interface + cena + integração)
 --------------------------------------------------------------------------------
- ORDEM DE CARREGAMENTO (exigida na avaliação):
-   1. CDNs do A-Frame e do AR.js .............. <head>
-   2. Folha de estilo principal ............... <link href="./style.css">
-   3. HUD e painéis informativos .............. <body> (antes da cena)
-   4. Cena A-Frame com os elementos 3D ........ <a-scene id="cena-ar">
-   5. Lógica de simulação ..................... <script src="./script.js" defer>
+ CÂMERA WEBAR (o vídeo NÃO pode "apagar"):
+   - renderer alpha:true  -> canvas transparente;
+   - html/body/.a-canvas transparentes (style.css, seção 1);
+   - <video> do AR.js em z-index -2 e canvas em z-index -1;
+   - NENHUMA tag <a-sky> (qualquer fundo opaco esconderia a webcam);
+   - câmera do AR.js EXPLÍCITA: <a-entity camera> FORA do marcador;
+   - todo o mundo 3D fica DENTRO de <a-marker preset="hiro" scale="0.35 ...">.
 --------------------------------------------------------------------------------
  VERSÕES DOS CDNs (testadas em conjunto):
    - A-Frame 1.4.2 -> https://aframe.io/releases/1.4.2/aframe.min.js
    - AR.js   3.4.5 -> jsDelivr /gh/AR-js-org/AR.js@3.4.5/aframe/build/aframe-ar.js
    NÃO misturar A-Frame 1.5+ com AR.js 3.4.x (quebra a sessão de câmera).
 --------------------------------------------------------------------------------
- SISTEMA DE COORDENADAS (1 unidade = 1 metro, antes da escala do grupo):
+ SISTEMA DE COORDENADAS (1 unidade = 1 metro, antes da escala do marcador):
    +X = direita | +Y = cima | +Z = lado de quem observa (saída do veículo)
-   - Pista ................. 10 m (X) x 8 m (Z), topo em y = 0
-   - Cancela (linha) ....... z = 0, pivô em x = -1,90 / y = 1,05
-   - Totem / RFID .......... x = -2,10 / z = -1,60
-   - Guarita ................ x = -3,60 / z = -2,60
-   - HC-SR04 ............... x = +1,05 / sensor y = 0,95 (aponta para -X)
-   - Câmera LPR ............ x = +2,20 / y = 2,45 / z = +0,30
-   - Veículo (grupo) ....... x = -0,70 / z = -3,10 (frente em +Z)
-   - Grupo #mundo-ar ....... scale 0,15 no modo AR (1 m real = 0,15 marcador)
+   Pista 10 x 8 m | cancela z=0, pivô x=-1,90/y=1,05 | totem x=-2,10/z=-1,60
+   Guarita x=-3,60/z=-2,60 | HC-SR04 x=+1,05 | LPR x=-3,15/y=2,85 | veículo x=-0,70/z=-3,10
 ================================================================================
 -->
 <html lang="pt-BR">
@@ -41,23 +36,21 @@
   <meta name="description" content="Gêmeo digital em WebAR do sistema de controle de acesso veicular com anti-esmagamento (ESP32, RFID MFRC522, HC-SR04, servo SG90 e visão computacional LPR). Projeto MA77 — SENAI.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#090d16">
-  <!-- Uso em tablet/celular: permite abrir em tela cheia a partir da tela inicial. -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Estacionamento Inteligente · Gêmeo Digital WebAR | MA77 SENAI</title>
+  <title>SENAI CENTROWEG — Sistema Inteligente de Controle de Acesso</title>
 
   <!-- ==========================================================================
-       1. BIBLIOTECAS (ordem obrigatória: A-Frame primeiro, AR.js depois)
+       1. BIBLIOTECAS (A-Frame primeiro, AR.js depois)
        ========================================================================== -->
   <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
 
   <!--
-    AR.js é carregado SOMENTE no modo AR (?ar=1, padrão).
-    O sistema "arjs" do AR.js 3.4.5 cria a sessão de rastreamento no evento
-    "renderstart" com sourceType: webcam. Carregá-lo no modo de inspeção 3D
-    (?ar=0) faria o navegador pedir a câmera sem necessidade — por isso o
-    carregamento condicional abaixo. O modo inspeção usa uma câmera virtual.
+    AR.js é carregado SOMENTE no modo AR (?ar=1, padrão). O sistema "arjs" do
+    AR.js 3.4.5 cria a sessão de webcam no evento "renderstart". No modo de
+    inspeção 3D (?ar=0) não carregamos o AR.js para o navegador não pedir a
+    câmera sem necessidade; nesse modo o bootstrap cria uma câmera virtual.
   -->
   <script>
     (function carregarARjsCondicional() {
@@ -70,13 +63,11 @@
   </script>
 
   <!-- ==========================================================================
-       2. FOLHA DE ESTILO PRINCIPAL (Jhulia)
-       Carregada depois dos CDNs para que as regras do HUD tenham prioridade
-       na cascata sobre qualquer estilo padrão do A-Frame.
+       2. FOLHA DE ESTILO PRINCIPAL (Jhulia) — carregada depois dos CDNs
        ========================================================================== -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
 
   <!-- Ícone em data-URI: evita um 404 desnecessário antes de assets/icones existir. -->
@@ -88,28 +79,22 @@
   <!-- ==========================================================================
        3. CENA A-FRAME / AR.js
        --------------------------------------------------------------------------
-       - "preset=hiro" está no <a-marker>: rastreamento por marcador 3x3.
-       - "embedded" evita que o A-Frame force tela cheia em iframes/desktop.
-       - "loading-screen: false" porque o HUD já comunica o carregamento.
-       - Em ?ar=0 o bootstrap remove o marcador e promove #mundo-ar para a cena.
-       - logarithmicDepthBuffer DEVE ficar false: o material SDF do <a-text>
-         do A-Frame 1.4 não implementa log-depth (texto da placa sumiria).
+       - embedded evita tela cheia forçada;
+       - renderer alpha:true deixa o canvas transparente sobre o vídeo da webcam;
+       - NÃO existe <a-sky>;
+       - câmera do AR.js fora do marcador (padrão oficial);
+       - todo o mundo 3D fica dentro do <a-marker preset="hiro">.
        ========================================================================== -->
   <a-scene
     id="cena-ar"
     class="cena"
     embedded
-    loading-screen="enabled: false"
     vr-mode-ui="enabled: false"
-    device-orientation-permission-ui="enabled: false"
-    renderer="antialias: true; logarithmicDepthBuffer: false"
-    arjs="sourceType: webcam; debugUIEnabled: false; trackingMethod: best; detectionMode: mono_and_matrix; matrixCodeType: 3x3">
+    renderer="alpha: true; antialias: true;"
+    arjs="sourceType: webcam; debugUIEnabled: false;">
 
     <!-- ----------------------------------------------------------------------
-         3.1 ASSETS (Julia)
-         Modelos glTF ficam em ./assets/modelos/ (nomes sem espaço/acento).
-         Apenas o carro é carregado por padrão; os demais estão catalogados
-         e podem ser ativados trocando o comentário por um <a-gltf-model>.
+         3.1 ASSETS (Julia) — caminhos relativos, sem espaços/acentos
          ---------------------------------------------------------------------- -->
     <a-assets timeout="15000">
       <!-- Carro do veículo de teste (Quaternius, CC0) — 1,64 x 1,12 x 3,31 m -->
@@ -123,205 +108,242 @@
     </a-assets>
 
     <!-- ----------------------------------------------------------------------
-         3.2 ILUMINAÇÃO
-         Fixa e barata (sem sombras) para manter 30–60 FPS em celulares.
+         3.2 ILUMINAÇÃO fixa e barata (sem sombras, 30–60 FPS)
          ---------------------------------------------------------------------- -->
-    <a-entity id="luz-ambiente" light="type: ambient; color: #ffffff; intensity: 0.65"></a-entity>
-    <a-entity id="luz-sol" light="type: directional; color: #ffffff; intensity: 0.9" position="-3 6 4"></a-entity>
-    <a-entity id="luz-preenchimento" light="type: directional; color: #cfe3ff; intensity: 0.2" position="5 4 -5"></a-entity>
+    <a-entity id="luz-ambiente" light="type: ambient; color: #ffffff; intensity: 0.7"></a-entity>
+    <a-entity id="luz-sol" light="type: directional; color: #ffffff; intensity: 0.85" position="-3 7 4"></a-entity>
+    <a-entity id="luz-preenchimento" light="type: directional; color: #cfe3ff; intensity: 0.25" position="5 4 -5"></a-entity>
+
+    <!--
+      Observação: NÃO existe <a-sky>, plano de fundo ou cor de cena.
+      O fundo do render é transparente (alpha: true) para o vídeo da webcam
+      do AR.js aparecer atrás do canvas (z-index -2 no CSS).
+    -->
 
     <!-- ----------------------------------------------------------------------
          3.3 MARCADOR HIRO
-         Todo o conteúdo 3D fica DENTRO do marcador para o AR.js ancorar no
-         plano detectado. "emitevents" dispara markerFound / markerLost.
+         Todo o conteúdo 3D fica DENTRO do marcador. A escala 0,35 otimiza o
+         tamanho da maquete sobre o marcador impresso.
          ---------------------------------------------------------------------- -->
-    <a-marker id="marcador-hiro" preset="hiro" smooth="true" smoothCount="4" emitevents="true">
+    <a-marker id="marcador-hiro" preset="hiro" scale="0.35 0.35 0.35"
+              smooth="true" smoothCount="4" emitevents="true">
 
-      <!-- Grupo raiz do mundo. No AR a escala 0,15 ajusta o tamanho; no modo
-           inspeção o bootstrap troca para 1 1 1 e reparenta na cena. -->
-      <a-entity id="mundo-ar" scale="0.15 0.15 0.15">
+      <a-entity id="mundo-ar" scale="1 1 1">
 
         <!-- ==================================================================
-             4. PISTA / BASE DO ESTACIONAMENTO
+             4. PISTA, CALÇADAS, CANTEIROS E VAGAS
              ================================================================== -->
 
-        <!-- 4.1 Base de concreto/asfalto: 10 m x 8 m, topo em y = 0.
-             Julia: trocar color por material="src: #tx-asfalto; repeat: 4 3". -->
+        <!-- 4.1 Pista asfaltada 10 x 8 m (topo em y = 0) -->
         <a-box id="pista" width="10" height="0.12" depth="8" position="0 -0.06 0"
-               color="#3b4148"></a-box>
+               color="#2f3542"></a-box>
 
-        <!-- 4.2 Faixa de rolamento (pista mais clara, 3,4 m de largura) -->
-        <a-box id="faixa-rolamento" width="3.4" height="0.02" depth="8" position="-0.7 0.005 0"
-               color="#4a5560"></a-box>
+        <!-- 4.2 Calçadas de concreto nas duas laterais -->
+        <a-box id="calcada-esquerda" width="1.15" height="0.14" depth="8" position="-4.42 0.01 0"
+               color="#b9c2cc"></a-box>
+        <a-box id="calcada-direita" width="1.15" height="0.14" depth="8" position="4.42 0.01 0"
+               color="#b9c2cc"></a-box>
 
-        <!-- 4.3 Faixa de parada antes do leitor (z = -0,60 m) -->
-        <a-box width="3.4" height="0.02" depth="0.18" position="-0.7 0.02 -0.6"
+        <!-- 4.3 Canteiros verdes de grama sobre as calçadas -->
+        <a-box id="canteiro-esquerdo" width="0.72" height="0.10" depth="7.4" position="-4.62 0.13 0"
+               color="#4cd137"></a-box>
+        <a-box id="canteiro-direito" width="0.72" height="0.10" depth="7.4" position="4.62 0.13 0"
+               color="#4cd137"></a-box>
+
+        <!-- 4.4 Faixa central tracejada amarela (eixo da via em x = -0,70) -->
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 -3.20" color="#fbc02d"></a-box>
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 -2.30" color="#fbc02d"></a-box>
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 -1.40" color="#fbc02d"></a-box>
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 1.40" color="#fbc02d"></a-box>
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 2.30" color="#fbc02d"></a-box>
+        <a-box width="0.12" height="0.02" depth="0.55" position="-0.70 0.02 3.20" color="#fbc02d"></a-box>
+
+        <!-- 4.5 Faixa de parada antes do leitor (z = -0,60 m) -->
+        <a-box width="3.4" height="0.02" depth="0.18" position="-0.70 0.02 -0.60"
                color="#f5f5f5"></a-box>
 
-        <!-- 4.4 Eixo central tracejado (3 marcas) -->
-        <a-box width="0.10" height="0.02" depth="0.50" position="-0.7 0.02 3.20" color="#f5f5f5"></a-box>
-        <a-box width="0.10" height="0.02" depth="0.50" position="-0.7 0.02 2.20" color="#f5f5f5"></a-box>
-        <a-box width="0.10" height="0.02" depth="0.50" position="-0.7 0.02 1.20" color="#f5f5f5"></a-box>
+        <!-- 4.6 Vagas demarcadas com linhas brancas à direita (x = 2,55 … 4,25) -->
+        <a-box width="0.08" height="0.02" depth="2.6" position="2.55 0.02 2.10" color="#f5f5f5"></a-box>
+        <a-box width="0.08" height="0.02" depth="2.6" position="3.40 0.02 2.10" color="#f5f5f5"></a-box>
+        <a-box width="0.08" height="0.02" depth="2.6" position="4.25 0.02 2.10" color="#f5f5f5"></a-box>
+        <a-box width="1.78" height="0.02" depth="0.08" position="3.40 0.02 0.80" color="#f5f5f5"></a-box>
+        <a-box width="1.78" height="0.02" depth="0.08" position="3.40 0.02 3.40" color="#f5f5f5"></a-box>
 
-        <!-- 4.5 Demarcação de 1 vaga após a cancela (lado de saída) -->
-        <a-box width="0.08" height="0.02" depth="2.6" position="2.60 0.02 2.20" color="#f5f5f5"></a-box>
-        <a-box width="0.08" height="0.02" depth="2.6" position="3.90 0.02 2.20" color="#f5f5f5"></a-box>
+        <!-- 4.7 Árvores low-poly cônicas nos canteiros -->
+        <a-entity position="-4.62 0 3.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.58" radius-top="0" height="1.65" segments="7"
+                  position="0 1.35 0" color="#2e9e3e"></a-cone>
+        </a-entity>
+        <a-entity position="-4.62 0 0.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.50" radius-top="0" height="1.45" segments="7"
+                  position="0 1.25 0" color="#35b34a"></a-cone>
+        </a-entity>
+        <a-entity position="-4.62 0 -3.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.55" radius-top="0" height="1.55" segments="7"
+                  position="0 1.30 0" color="#2e9e3e"></a-cone>
+        </a-entity>
+        <a-entity position="4.62 0 3.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.58" radius-top="0" height="1.65" segments="7"
+                  position="0 1.35 0" color="#2e9e3e"></a-cone>
+        </a-entity>
+        <a-entity position="4.62 0 0.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.50" radius-top="0" height="1.45" segments="7"
+                  position="0 1.25 0" color="#35b34a"></a-cone>
+        </a-entity>
+        <a-entity position="4.62 0 -3.0">
+          <a-cylinder radius="0.10" height="0.55" position="0 0.34 0" color="#795548"></a-cylinder>
+          <a-cone radius-bottom="0.55" radius-top="0" height="1.55" segments="7"
+                  position="0 1.30 0" color="#2e9e3e"></a-cone>
+        </a-entity>
+
+        <!-- 4.8 Postes de iluminação metálicos pretos com luminárias -->
+        <a-entity position="-4.30 0 2.0">
+          <a-cylinder radius="0.075" height="3.0" position="0 1.50 0" color="#111827"></a-cylinder>
+          <a-box width="0.50" height="0.05" depth="0.10" position="0.22 3.02 0" color="#111827"></a-box>
+          <a-box width="0.28" height="0.08" depth="0.18" position="0.44 2.96 0"
+                 color="#ffe082" emissive="#ffe082" emissiveIntensity="0.8"></a-box>
+        </a-entity>
+        <a-entity position="-4.30 0 -2.0">
+          <a-cylinder radius="0.075" height="3.0" position="0 1.50 0" color="#111827"></a-cylinder>
+          <a-box width="0.50" height="0.05" depth="0.10" position="0.22 3.02 0" color="#111827"></a-box>
+          <a-box width="0.28" height="0.08" depth="0.18" position="0.44 2.96 0"
+                 color="#ffe082" emissive="#ffe082" emissiveIntensity="0.8"></a-box>
+        </a-entity>
+        <a-entity position="4.30 0 2.0">
+          <a-cylinder radius="0.075" height="3.0" position="0 1.50 0" color="#111827"></a-cylinder>
+          <a-box width="0.50" height="0.05" depth="0.10" position="-0.22 3.02 0" color="#111827"></a-box>
+          <a-box width="0.28" height="0.08" depth="0.18" position="-0.44 2.96 0"
+                 color="#ffe082" emissive="#ffe082" emissiveIntensity="0.8"></a-box>
+        </a-entity>
+        <a-entity position="4.30 0 -2.0">
+          <a-cylinder radius="0.075" height="3.0" position="0 1.50 0" color="#111827"></a-cylinder>
+          <a-box width="0.50" height="0.05" depth="0.10" position="-0.22 3.02 0" color="#111827"></a-box>
+          <a-box width="0.28" height="0.08" depth="0.18" position="-0.44 2.96 0"
+                 color="#ffe082" emissive="#ffe082" emissiveIntensity="0.8"></a-box>
+        </a-entity>
 
         <!-- ==================================================================
-             5. GUARITA / POSTO DE CONTROLE
-             Volume 2,0 x 2,3 x 2,2 m à esquerda da pista (x = -3,60).
+             5. GUARITA + ESP32 (clique para inspecionar)
+             Volume 2,0 x 2,3 x 2,2 m à esquerda da pista.
              ================================================================== -->
-        <a-box id="guarita" width="2.0" height="2.3" depth="2.2" position="-3.60 1.15 -2.60"
-               color="#cfd8dc"></a-box>
+        <a-entity id="guarita" class="inspecionavel" data-componente="esp32"
+                  position="-3.60 0 -2.60">
+          <a-box width="2.0" height="2.3" depth="2.2" position="0 1.15 0" color="#1e3799"></a-box>
+          <a-box width="2.12" height="0.12" depth="2.32" position="0 2.36 0" color="#0d1b5e"></a-box>
+          <a-box width="2.04" height="0.10" depth="2.24" position="0 1.62 0" color="#3498db"></a-box>
 
-        <!-- 5.1 Laje de cobertura -->
-        <a-box width="2.2" height="0.14" depth="2.4" position="-3.60 2.34 -2.60"
-               color="#37474f"></a-box>
+          <!-- Janela voltada para a pista (face +X) -->
+          <a-box width="0.04" height="1.0" depth="1.55" position="1.02 1.52 0"
+                 color="#81d4fa" opacity="0.6" transparent="true"></a-box>
+          <a-box width="0.03" height="0.12" depth="1.65" position="1.04 1.02 0" color="#3498db"></a-box>
 
-        <!-- 5.2 Janela voltada para a pista (face +X da guarita) -->
-        <a-box width="0.04" height="1.0" depth="1.6" position="-2.58 1.50 -2.60"
-               color="#81d4fa" opacity="0.55" transparent="true"></a-box>
+          <!-- Porta (face +Z) -->
+          <a-box width="0.72" height="1.72" depth="0.04" position="-0.40 0.86 1.11"
+                 color="#102a70"></a-box>
+          <a-sphere radius="0.035" position="-0.10 0.90 1.14" color="#fbbf24"></a-sphere>
+
+          <!-- Placa "CENTROWEG" na fachada -->
+          <a-text value="SENAI CENTROWEG" align="center" color="#e3f2fd" width="2.4"
+                  position="0 2.10 1.14"></a-text>
+
+          <!-- Câmera LPR no topo da guarita, apontada para a pista/veículo -->
+          <a-entity id="camera-lpr" class="inspecionavel" data-componente="lpr"
+                    position="0.20 2.48 0.30" rotation="-12 -55 0">
+            <a-cylinder radius="0.05" height="0.42" position="0 -0.22 0" color="#111827"></a-cylinder>
+            <a-entity id="cabeca-lpr">
+              <a-box width="0.44" height="0.24" depth="0.30" position="0 0 -0.10" color="#111827"></a-box>
+              <a-cylinder radius="0.07" height="0.09" rotation="90 0 0" position="0 0 -0.28"
+                          color="#00bcd4" emissive="#00bcd4" emissiveIntensity="0.5"></a-cylinder>
+              <!-- Campo de visão da LPR (cone translúcido) -->
+              <a-cone id="campo-visao-lpr" radius-bottom="1.25" radius-top="0.02" height="3.9"
+                      rotation="90 0 0" position="0 0 -1.95" data-ignorar-inspecao
+                      material="color: #ffd54f; opacity: 0.07; transparent: true; depthWrite: false; side: double"></a-cone>
+            </a-entity>
+          </a-entity>
+        </a-entity>
 
         <!-- ==================================================================
-             6. TOTEM DE CONTROLE + RFID MFRC522 + LED DE STATUS
-             Totem em x = -2,10 / z = -1,60 (antes da cancela, lado do condutor).
-             A face útil aponta para +X (para a pista).
+             6. TOTEM FRONTAL + RFID MFRC522 + LED DE STATUS
              ================================================================== -->
-        <a-box id="totem" width="0.42" height="1.40" depth="0.42" position="-2.10 0.70 -1.60"
-               color="#455a64"></a-box>
+        <a-entity id="totem" class="inspecionavel" data-componente="rfid"
+                  position="-2.10 0 -1.60">
+          <a-box width="0.42" height="1.40" depth="0.42" position="0 0.70 0" color="#1e3799"></a-box>
+          <a-box width="0.46" height="0.06" depth="0.46" position="0 1.42 0" color="#0d1b5e"></a-box>
+          <a-box width="0.03" height="0.28" depth="0.34" position="0.225 0.75 0"
+                 color="#00bcd4" emissive="#006978" emissiveIntensity="0.8"
+                 opacity="0.92" transparent="true"></a-box>
+          <a-text id="texto-totem-3d" value="APROXIME" align="center" color="#00252b"
+                  width="1.1" position="0.245 0.75 0" rotation="0 90 0"></a-text>
 
-        <!-- 6.1 Tampa superior do totem -->
-        <a-box width="0.46" height="0.06" depth="0.46" position="-2.10 1.42 -1.60"
-               color="#263238"></a-box>
+          <!-- Módulo leitor RFID -->
+          <a-box id="leitor-rfid" width="0.06" height="0.24" depth="0.32"
+                 position="0.245 1.10 0" color="#1b3a2b"></a-box>
+          <a-box id="antena-rfid" width="0.02" height="0.16" depth="0.22"
+                 position="0.28 1.10 0" color="#00e676" emissive="#00e676"
+                 emissiveIntensity="0.6" opacity="0.45" transparent="true"></a-box>
 
-        <!-- 6.2 Display do totem (painel azul emissivo, face +X) -->
-        <a-box id="display-totem" width="0.03" height="0.28" depth="0.34" position="-1.875 0.75 -1.60"
-               color="#00bcd4" emissive="#006978" emissiveIntensity="0.8"
-               opacity="0.9" transparent="true"></a-box>
-
-        <!-- 6.3 Texto dinâmico do totem (Victor):
-             document.querySelector('#texto-totem-3d').setAttribute('value','LIBERADO')
-             width não é metros: width 1.1 gera ~0,23 m de texto no display 0,30 m. -->
-        <a-text id="texto-totem-3d" value="APROXIME" align="center" color="#00252b"
-                width="1.1" position="-1.855 0.75 -1.60" rotation="0 90 0"></a-text>
-
-        <!-- 6.4 Módulo leitor RFID (corpo escuro + antena emissiva) -->
-        <a-box id="leitor-rfid" width="0.06" height="0.24" depth="0.32" position="-1.860 1.10 -1.60"
-               color="#1b3a2b"></a-box>
-        <a-box id="antena-rfid" width="0.02" height="0.16" depth="0.22" position="-1.825 1.10 -1.60"
-               color="#00e676" emissive="#00e676" emissiveIntensity="0.6"
-               opacity="0.45" transparent="true"></a-box>
-
-        <!-- 6.5 LED indicador de status (HOOK DO VICTOR)
-             Verde #00e676 = liberado | Vermelho #d32f2f = negado | Âmbar = alerta -->
-        <a-sphere id="led-status" radius="0.045" position="-1.830 1.32 -1.60"
-                  material="color: #00e676; emissive: #00e676; emissiveIntensity: 1.4; roughness: 0.4; metalness: 0.0"></a-sphere>
+          <!-- LED de status (GPIO 2) -->
+          <a-sphere id="led-status" radius="0.045" position="0.25 1.33 0"
+                    material="color: #334155; emissive: #000000; emissiveIntensity: 0.0; roughness: 0.4; metalness: 0.0"></a-sphere>
+        </a-entity>
 
         <!-- ==================================================================
-             7. CANCELA ARTICULADA (SERVO SG90)
-             Pivô em (-1,90 | 1,05 | 0). O braço nasce na origem do pivô e
-             cresce em +X, por isso a abertura é uma rotação em Z:
-               fechada -> rotation 0 0 0   (braço horizontal sobre a pista)
-               aberta  -> rotation 0 0 90  (braço vertical, sentido +Y)
+             7. CANCELA ARTICULADA (SERVO SG90) — PIVÔ NA PONTA ESQUERDA
+             O braço cresce em +X a partir do pivô. Abrir = rotação Z 0 -> 90.
              ================================================================== -->
-
-        <!-- 7.1 Base e coluna de sustentação -->
-        <a-box width="0.50" height="0.10" depth="0.50" position="-1.90 0.05 0" color="#37474f"></a-box>
-        <a-cylinder radius="0.13" height="1.00" position="-1.90 0.60 0" color="#f9a825"></a-cylinder>
-
-        <!-- 7.2 Caixa do motor/redutor (abriga o SG90) -->
+        <a-box width="0.52" height="0.10" depth="0.52" position="-1.90 0.05 0" color="#37474f"></a-box>
+        <a-cylinder radius="0.13" height="1.00" position="-1.90 0.60 0" color="#fbc02d"></a-cylinder>
         <a-box width="0.36" height="0.38" depth="0.36" position="-1.90 1.05 0" color="#fbc02d"></a-box>
 
-        <!-- 7.3 Pivô da cancela -->
         <a-entity id="pivo-cancela" position="-1.90 1.05 0">
-
-          <!-- 7.4 BRAÇO — HOOK DO VICTOR.
-               As animações já estão declaradas; basta emitir os eventos:
-                 document.querySelector('#braco-cancela').emit('cancela-abrir')
-                 document.querySelector('#braco-cancela').emit('cancela-fechar')
-               (ou setar rotation direto se o tempo for controlado no JS). -->
-          <a-entity id="braco-cancela" rotation="0 0 0"
+          <a-entity id="braco-cancela" class="inspecionavel" data-componente="servo"
+                    rotation="0 0 0"
                     animation__abrir="property: rotation; to: 0 0 90; dur: 1200; easing: easeInOutQuad; startEvents: cancela-abrir"
-                    animation__fechar="property: rotation; to: 0 0 0; dur: 1400; easing: easeInOutQuad; startEvents: cancela-fechar">
+                    animation__fechar="property: rotation; to: 0 0 0; dur: 1200; easing: easeInOutQuad; startEvents: cancela-fechar">
 
-            <!-- Barra principal: 2,40 m (do pivô até x = 0,50 na pista) -->
-            <a-box width="2.40" height="0.09" depth="0.09" position="1.20 0 0" color="#eceff1"></a-box>
-
-            <!-- Faixas de sinalização vermelhas -->
-            <a-box width="0.24" height="0.10" depth="0.10" position="0.35 0 0" color="#d32f2f"></a-box>
-            <a-box width="0.24" height="0.10" depth="0.10" position="0.95 0 0" color="#d32f2f"></a-box>
-            <a-box width="0.24" height="0.10" depth="0.10" position="1.55 0 0" color="#d32f2f"></a-box>
-            <a-box width="0.24" height="0.10" depth="0.10" position="2.15 0 0" color="#d32f2f"></a-box>
-
-            <!-- Ponta arredondada do braço -->
-            <a-sphere radius="0.07" position="2.44 0 0" color="#d32f2f"></a-sphere>
+            <!-- Barra zebrada preta e amarela: 2,40 m (pivô até x = 0,50 na pista) -->
+            <a-box width="2.40" height="0.10" depth="0.10" position="1.20 0 0" color="#fbc02d"></a-box>
+            <a-box width="0.26" height="0.11" depth="0.11" position="0.32 0 0" color="#111827"></a-box>
+            <a-box width="0.26" height="0.11" depth="0.11" position="0.84 0 0" color="#111827"></a-box>
+            <a-box width="0.26" height="0.11" depth="0.11" position="1.36 0 0" color="#111827"></a-box>
+            <a-box width="0.26" height="0.11" depth="0.11" position="1.88 0 0" color="#111827"></a-box>
+            <a-sphere radius="0.08" position="2.44 0 0" color="#111827"></a-sphere>
           </a-entity>
         </a-entity>
 
         <!-- ==================================================================
-             8. SENSOR ULTRASSÔNICO HC-SR04 + ZONA DE DETECÇÃO
-             Poste em x = 1,05 m, sensor a 0,95 m, apontando para -X.
+             8. SENSOR ULTRASSÔNICO HC-SR04 + FEIXE (verde livre / vermelho alerta)
              ================================================================== -->
-        <a-cylinder radius="0.06" height="0.90" position="1.05 0.45 0" color="#455a64"></a-cylinder>
+        <a-entity id="conjunto-ultrassonico" class="inspecionavel" data-componente="ultrassonico">
+          <a-cylinder radius="0.06" height="0.90" position="1.05 0.45 0" color="#455a64"></a-cylinder>
+          <a-box id="sensor-ultrassonico" width="0.34" height="0.20" depth="0.18"
+                 position="0.95 0.95 0" color="#0d47a1"></a-box>
+          <a-cylinder radius="0.045" height="0.03" rotation="0 0 90" position="0.765 0.99 0.045" color="#e0e0e0"></a-cylinder>
+          <a-cylinder radius="0.045" height="0.03" rotation="0 0 90" position="0.765 0.99 -0.045" color="#e0e0e0"></a-cylinder>
 
-        <!-- 8.1 Corpo do HC-SR04 -->
-        <a-box id="sensor-ultrassonico" width="0.34" height="0.20" depth="0.18" position="0.95 0.95 0"
-               color="#0d47a1"></a-box>
-
-        <!-- 8.2 Transdutores (dois "olhos" apontando para -X) -->
-        <a-cylinder radius="0.045" height="0.03" rotation="0 0 90" position="0.765 0.99 0.045"
-                    color="#e0e0e0"></a-cylinder>
-        <a-cylinder radius="0.045" height="0.03" rotation="0 0 90" position="0.765 0.99 -0.045"
-                    color="#e0e0e0"></a-cylinder>
-
-        <!-- 8.3 FEIXE / ZONA DE DETECÇÃO — HOOK DO VICTOR.
-             Em "objeto_bloqueando": opacity maior e color '#ff5252'.
-             Opcional: removeAttribute('animation__pulsar') para congelar. -->
-        <a-box id="feixe-ultrassonico" width="2.45" height="1.50" depth="0.30" position="-0.43 0.80 0.12"
-               material="color: #00e5ff; opacity: 0.12; transparent: true; depthWrite: false; side: front"
-               animation__pulsar="property: material.opacity; from: 0.06; to: 0.20; dur: 1400; dir: alternate; loop: true; easing: easeInOutSine"></a-box>
-
-        <!-- ==================================================================
-             9. CÂMERA DE VISÃO COMPUTACIONAL (LPR/OCR)
-             Poste em (2,20 | 0 | 0,30) com 2,50 m; a cabeça óptica fica a
-             2,45 m e aponta para a placa do veículo. A rotação é decomposta
-             em dois nós (yaw externo, pitch interno) para mirar com exatidão.
-             ================================================================== -->
-        <a-cylinder radius="0.07" height="2.50" position="2.20 1.25 0.30" color="#37474f"></a-cylinder>
-
-        <a-entity id="camera-lpr" position="2.20 2.45 0.30" rotation="0 62 0">
-          <a-entity id="cabeca-lpr" rotation="-29 0 0">
-
-            <!-- 9.1 Corpo da câmera + lente -->
-            <a-box width="0.42" height="0.24" depth="0.30" position="0 0 -0.10" color="#263238"></a-box>
-            <a-cylinder radius="0.07" height="0.08" rotation="90 0 0" position="0 0 -0.28" color="#00bcd4"></a-cylinder>
-
-            <!-- 9.2 Campo de visão (cone translúcido, ápice na lente).
-                 rotation 90 0 0 alinha o eixo do cone ao -Z local. -->
-            <a-cone id="campo-visao-lpr" radius-bottom="1.20" radius-top="0.02" height="3.80"
-                    rotation="90 0 0" position="0 0 -1.90"
-                    material="color: #ffd54f; opacity: 0.07; transparent: true; depthWrite: false; side: double"></a-cone>
-
-            <!-- 9.3 Alvo de referência (invisível) para futuros look-at. -->
-            <a-entity id="alvo-lpr" position="0 0 -3.80"></a-entity>
-          </a-entity>
+          <a-box id="feixe-ultrassonico" width="2.45" height="1.50" depth="0.30"
+                 position="-0.43 0.80 0.12" data-ignorar-inspecao
+                 material="color: #4cd137; opacity: 0.13; transparent: true; depthWrite: false; side: front"
+                 animation__pulsar="property: material.opacity; from: 0.07; to: 0.20; dur: 1400; dir: alternate; loop: true; easing: easeInOutSine"></a-box>
         </a-entity>
 
         <!-- ==================================================================
-             10. VEÍCULO 3D (aproximação da cancela)
-             Grupo em (-0,70 | 0 | -3,10). Frente do carro em +Z, então a placa
-             fica voltada para a cancela e para o observador.
-             Victor anima ESTE GRUPO (position/rotation) para simular a chegada.
+             9. VEÍCULO PRINCIPAL + PLACA DINÂMICA
              ================================================================== -->
         <a-entity id="veiculo-3d" position="-0.70 0 -3.10">
-
-          <!-- 10.1 Modelo glTF (Quaternius): 1,64 m de largura, 3,31 m de
-               comprimento, frente em +Z. A escala 1:1 já casa com a pista. -->
-          <a-gltf-model id="modelo-carro" src="#mdl-carro"
+          <!-- Modelo glTF (Quaternius): frente em +Z. Escala 1:1.
+               Usa o caminho relativo direto (e não "#mdl-carro") porque no
+               A-Frame 1.4.2 o src com seletor pode ser buscado como URL e
+               devolver o HTML da página em vez do .glb. -->
+          <a-gltf-model id="modelo-carro" src="./assets/modelos/carro-sedan.glb"
                         position="0 0 0" rotation="0 0 0" scale="1 1 1"></a-gltf-model>
 
-          <!-- 10.2 Fallback caso o .glb não carregue (rede/arquivo ausente):
-               uma carroceria de primitivas é exibida no lugar do modelo. -->
+          <!-- Fallback caso o .glb não carregue -->
           <a-entity id="carroceria-fallback" visible="false">
             <a-box width="1.75" height="0.60" depth="3.60" position="0 0.72 0" color="#90a4ae"></a-box>
             <a-box width="1.55" height="0.46" depth="1.90" position="0 1.20 -0.15" color="#263238"></a-box>
@@ -331,50 +353,73 @@
             <a-cylinder radius="0.31" height="0.20" rotation="0 0 90" position="-0.90 0.31 1.20" color="#212121"></a-cylinder>
           </a-entity>
 
-          <!-- 10.3 PLACA VEICULAR — HOOK PRINCIPAL DO VICTOR.
-               Atualizar com:
-                 document.querySelector('#texto-placa-3d').setAttribute('value', 'XYZ-9K88');
-               A chapa fica sobre o recesso do para-choque do modelo (y 0,31 /
-               z 1,672). O texto fica 13 mm à frente para não brigar com a chapa. -->
-          <a-box id="placa-veiculo" width="0.42" height="0.11" depth="0.02" position="0 0.315 1.672"
-                 color="#f5f5f5"></a-box>
+          <!-- Placa veicular dinâmica -->
+          <a-box id="placa-veiculo" width="0.46" height="0.12" depth="0.02"
+                 position="0 0.315 1.672" color="#f5f5f5"></a-box>
           <a-text id="texto-placa-3d" value="ABC-1D23" align="center" color="#111111"
                   width="1.8" position="0 0.31 1.685"></a-text>
+        </a-entity>
 
-          <!-- 10.4 Iluminação local removida de propósito: um point light colado
-               na frente do veículo estourava a placa e escondia o texto. -->
+        <!-- ==================================================================
+             10. CARROS ESTACIONADOS NAS VAGAS (primitivas, baixo custo)
+             ================================================================== -->
+        <a-entity id="carro-vaga-1" position="3.35 0 2.10" rotation="0 180 0">
+          <a-box width="1.70" height="0.52" depth="3.10" position="0 0.52 0" color="#c0392b"></a-box>
+          <a-box width="1.48" height="0.46" depth="1.55" position="0 0.96 -0.18" color="#1f2937"></a-box>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="0.86 0.29 -1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="-0.86 0.29 -1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="0.86 0.29 1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="-0.86 0.29 1.02" color="#111827"></a-cylinder>
+        </a-entity>
+
+        <a-entity id="carro-vaga-2" position="3.35 0 -0.35" rotation="0 180 0">
+          <a-box width="1.70" height="0.52" depth="3.10" position="0 0.52 0" color="#ecf0f1"></a-box>
+          <a-box width="1.48" height="0.46" depth="1.55" position="0 0.96 -0.18" color="#1f2937"></a-box>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="0.86 0.29 -1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="-0.86 0.29 -1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="0.86 0.29 1.02" color="#111827"></a-cylinder>
+          <a-cylinder radius="0.29" height="0.20" rotation="0 0 90" position="-0.86 0.29 1.02" color="#111827"></a-cylinder>
         </a-entity>
 
       </a-entity><!-- /#mundo-ar -->
     </a-marker>
+
+    <!-- 3.4 CÂMERA DO AR.js — FORA do marcador (exigência do AR.js).
+         No modo de inspeção (?ar=0) o bootstrap remove esta entidade e cria
+         uma câmera virtual, evitando duas câmeras ativas. -->
+    <a-entity id="camera-ar" camera></a-entity>
   </a-scene>
 
   <!-- ==========================================================================
-       11. HUD — INTERFACE UNIFICADA
+       4. HUD — INTERFACE INDUSTRIAL DARK GLASSMORPHISM
        --------------------------------------------------------------------------
        Camadas:
-         - .hud-layer  -> contêiner fixo, transparente a cliques (pointer-events:none)
-         - .pointer-auto -> painéis interativos (pointer-events:auto)
-         - #hud       -> região acessível com aria-label
-       Contratos mantidos para o script.js do Victor:
-         IDs de status, placa, distância, RFID, evento, alerta, log e botões.
+         - .hud-layer    -> contêiner fixo, transparente a cliques (pointer-events:none)
+         - .pointer-auto -> painéis/cards/botões interativos (pointer-events:auto)
+       Todos os IDs abaixo são contrato do script.js.
        ========================================================================== -->
-  <div id="hud" class="hud hud-layer" role="region" aria-label="Painel de monitoramento da cancela">
+  <div id="hud" class="hud hud-layer" role="region"
+       aria-label="Painel de monitoramento do controle de acesso">
 
-    <!-- 11.1 CABEÇALHO ------------------------------------------------------->
+    <!-- ======================================================================
+         4.1 BARRA SUPERIOR
+         ====================================================================== -->
     <header class="hud__topo glass-panel pointer-auto">
       <div class="hud__identidade">
         <div class="hud__marca" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="11" width="18" height="10" rx="2"></rect>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             <circle cx="12" cy="16" r="1"></circle>
           </svg>
         </div>
         <div class="hud__titulos">
-          <p class="hud__eyebrow">MA77 · SENAI · RV aplicada à simulação industrial</p>
-          <h1 class="hud__titulo">Estacionamento Inteligente <span class="hud__titulo-destaque">WebAR</span></h1>
-          <p class="hud__subtitulo">Gêmeo digital do controle de acesso com anti-esmagamento — ESP32 · RFID · HC-SR04 · LPR</p>
+          <h1 class="hud__titulo">
+            SENAI CENTROWEG —
+            <span class="hud__titulo-destaque">Sistema Inteligente de Controle de Acesso</span>
+          </h1>
+          <p class="hud__subtitulo">ESP32 • Sistema Anti-Esmagamento • Câmera LPR</p>
         </div>
       </div>
 
@@ -385,59 +430,81 @@
           <span id="hud-conexao-texto">Inicializando WebAR…</span>
         </div>
 
-        <!-- Alterna a ficha técnica em telas pequenas -->
-        <button id="btn-ficha" class="btn-icone" type="button"
-                aria-controls="painel-info" aria-expanded="false" title="Mostrar/ocultar ficha técnica">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line>
+        <!-- Abre a ficha técnica em telas pequenas -->
+        <button id="btn-ficha" class="btn-icone btn-icone--ficha" type="button"
+                aria-controls="painel-info" aria-expanded="false" title="Mostrar/ocultar ficha de hardware">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
           </svg>
-          <span class="btn-icone__texto">Ficha técnica</span>
+          <span class="btn-icone__texto">Hardware</span>
         </button>
 
-        <!-- Presets de câmera: úteis apenas no modo inspeção (?ar=0).
-             No modo AR o CSS esconde este grupo (a câmera é a do celular). -->
-        <div class="cam-controls" role="group" aria-label="Predefinições de câmera (modo inspeção 3D)">
-          <button class="cam-btn active" id="cam-geral" type="button" data-preset="geral">Visão geral</button>
-          <button class="cam-btn" id="cam-cancela" type="button" data-preset="cancela">Cancela</button>
-          <button class="cam-btn" id="cam-aerea" type="button" data-preset="aerea">Aérea</button>
+        <!-- Presets de câmera (modo inspeção 3D) -->
+        <div class="cam-controls" role="group" aria-label="Predefinições de câmera">
+          <button class="cam-btn active" id="cam-geral" type="button" data-preset="geral">Visão Geral</button>
+          <button class="cam-btn" id="cam-cancela" type="button" data-preset="cancela">Foco Cancela &amp; Sensores</button>
+          <button class="cam-btn" id="cam-aerea" type="button" data-preset="aerea">Vista Aérea</button>
         </div>
 
-        <!-- Silencia o buzzer sintetizado sem interromper a simulação -->
-        <button id="btn-mute" class="btn-icone" type="button" aria-pressed="false" title="Ativar/silenciar buzzer (GPIO 12)">
-          <svg id="icon-sound-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <!-- Liga/desliga o áudio real do buzzer (GPIO 12) -->
+        <button id="btn-mute" class="btn-icone" type="button" aria-pressed="false"
+                title="Ativar/silenciar o buzzer (GPIO 12)">
+          <svg id="icon-sound-on" width="14" height="14" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
           </svg>
-          <svg id="icon-sound-off" class="icone-mudo" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg id="icon-sound-off" class="icone-mudo" width="14" height="14" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
           </svg>
-          <span id="mute-label">Buzzer ativo</span>
+          <span id="mute-label">Buzzer Ativo</span>
         </button>
       </div>
     </header>
 
-    <!-- 11.2 PAINÉIS CENTRAIS (ficha à esquerda / telemetria à direita) ------>
+    <!-- ======================================================================
+         4.2 PAINÉIS CENTRAIS
+         ====================================================================== -->
     <div class="hud__conteudo middle-panels">
 
-      <!-- Ficha técnica do protótipo (ex-Projeto_VR: painel de inspeção) -->
+      <!-- 4.2.1 Inspeção de hardware (esquerda) ---------------------------- -->
       <aside id="painel-info" class="hud__cartao hud__cartao--ficha glass-panel pointer-auto">
         <div class="panel-kicker">
-          <span class="kicker-label">Ficha técnica do protótipo</span>
-          <span id="info-badge" class="proto-badge">ESP32 · IoT</span>
+          <span class="kicker-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.2" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+              <rect x="9" y="9" width="6" height="6"></rect>
+              <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"></path>
+            </svg>
+            Lista de hardware ESP32
+          </span>
+          <span id="info-badge" class="proto-badge">ESP32 • IoT</span>
         </div>
 
-        <h2 id="info-titulo">Controle de acesso com anti-esmagamento</h2>
+        <h2 id="info-titulo">Prototipagem IoT — Controle de Acesso</h2>
         <p id="info-desc">
-          O ESP32 DevKit V1 valida a tag RFID (MFRC522) e a placa via LPR, aciona o
-          servo SG90 (0° fechada / 90° aberta) e usa o HC-SR04 para impedir o fechamento
-          quando há um objeto a menos de 5 cm. LED e buzzer sinalizam cada estado.
+          Clique sobre os componentes da cena 3D para inspecionar pinagens e
+          especificações do relatório.
         </p>
+
+        <!-- Detalhes do componente selecionado na cena -->
+        <div id="info-componente" class="info-componente" hidden>
+          <h3 id="info-componente-titulo"></h3>
+          <ul id="info-componente-specs"></ul>
+        </div>
 
         <!-- Tabela 1 do relatório: mapeamento de GPIOs -->
         <button id="btn-gpio" class="gpio-toggle-btn" type="button"
                 aria-expanded="false" aria-controls="gpio-drawer">
-          <span>Tabela 1: mapeamento de GPIOs (ESP32)</span>
+          <span>Tabela 1: Mapeamento de GPIOs (ESP32)</span>
           <span id="gpio-arrow" aria-hidden="true">▼</span>
         </button>
 
@@ -461,34 +528,29 @@
           </table>
         </div>
 
-        <!-- Resumo dos subsistemas exibidos na cena -->
-        <ul class="hud__specs">
-          <li><strong>RFID</strong> MFRC522 · 13,56 MHz · SPI</li>
-          <li><strong>Distância</strong> HC-SR04 · 40 kHz · trava &lt; 5 cm</li>
-          <li><strong>Atuador</strong> SG90 · 0° / 90° · PWM</li>
-          <li><strong>Visão</strong> LPR/OCR · placa validada no acesso</li>
-          <li><strong>Telemetria</strong> JSON · Node-RED / MQTT</li>
-        </ul>
-
         <div class="inspect-hint">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M5 9l4-4 4 4"></path><path d="M9 5v14"></path><path d="M19 15l-4 4-4-4"></path><path d="M15 19V5"></path>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" aria-hidden="true">
+            <path d="M5 9l4-4 4 4"></path><path d="M9 5v14"></path>
+            <path d="M19 15l-4 4-4-4"></path><path d="M15 19V5"></path>
           </svg>
-          Arraste o fundo para olhar · use os botões para simular
+          Toque nos componentes 3D · arraste o fundo para girar a câmera
         </div>
       </aside>
 
-      <!-- Telemetria e status (direita) -->
+      <!-- 4.2.2 Telemetria em tempo real (direita) -------------------------- -->
       <aside class="hud__telemetria telemetry-stack pointer-auto" aria-label="Telemetria do controlador">
 
-        <!-- Status operacional (Victor escreve, CSS estiliza por data-status) -->
+        <!-- Pill de status da cancela -->
         <section id="hud-painel" class="hud__cartao hud__cartao--status glass-panel"
-                 data-status="neutro" aria-live="polite" aria-atomic="true">
+                 data-status="fechada" aria-live="polite" aria-atomic="true">
           <div class="status-badge">
             <span class="status-led" aria-hidden="true"></span>
-            <p id="hud-status" class="hud__status">AGUARDANDO</p>
+            <p id="hud-status" class="hud__status">CANCELA FECHADA</p>
           </div>
-          <p id="hud-status-detalhe" class="hud__status-detalhe">Aproxime o veículo do leitor RFID.</p>
+          <p id="hud-status-detalhe" class="hud__status-detalhe">
+            Aproxime o veículo do leitor RFID.
+          </p>
 
           <dl class="hud__metricas">
             <div class="hud__metrica">
@@ -496,12 +558,12 @@
               <dd id="hud-placa" data-vazio="true">—</dd>
             </div>
             <div class="hud__metrica">
-              <dt>Distância (HC-SR04)</dt>
-              <dd id="hud-distancia" data-vazio="true">— cm</dd>
-            </div>
-            <div class="hud__metrica">
               <dt>Tag RFID (MFRC522)</dt>
               <dd id="hud-rfid" data-vazio="true">—</dd>
+            </div>
+            <div class="hud__metrica">
+              <dt>Distância (HC-SR04)</dt>
+              <dd id="hud-distancia" data-vazio="true">54,0 cm</dd>
             </div>
             <div class="hud__metrica">
               <dt>Último evento</dt>
@@ -510,24 +572,24 @@
           </dl>
         </section>
 
-        <!-- Barra de distância do HC-SR04 (0–60 cm, trava em 5 cm) -->
+        <!-- Leitura do sensor ultrassônico + barra 0–60 cm -->
         <div class="glass-panel sensor-card">
           <div class="sensor-header">
             <span class="sensor-title">Ultrassônico HC-SR04 (40 kHz)</span>
-            <span id="distancia-valor" class="sensor-value">— cm</span>
+            <span id="distancia-valor" class="sensor-value">54,0 cm</span>
           </div>
           <div class="meter-track">
             <div class="meter-threshold" title="Limite de segurança: 5,0 cm"></div>
-            <div id="distancia-barra" class="meter-fill" style="width: 0%;"></div>
+            <div id="distancia-barra" class="meter-fill" style="width: 90%;"></div>
           </div>
           <div class="meter-scale">
             <span>0 cm</span>
-            <span class="meter-limit">▲ trava 5,0 cm</span>
+            <span class="meter-limit">▲ Trava: 5.0 cm</span>
             <span>60 cm</span>
           </div>
         </div>
 
-        <!-- Indicadores dos atuadores (LED GPIO 2 / buzzer GPIO 12) -->
+        <!-- Mini-cards dos atuadores -->
         <div class="actuators-row">
           <div class="glass-panel actuator-pill">
             <span id="hud-led-dot" class="actuator-dot" aria-hidden="true"></span>
@@ -545,7 +607,7 @@
           </div>
         </div>
 
-        <!-- Alerta anti-esmagamento (oculto por padrão; Victor remove o hidden) -->
+        <!-- Alerta anti-esmagamento -->
         <section id="hud-alerta" class="hud__cartao hud__cartao--alerta glass-panel"
                  role="alert" aria-live="assertive" hidden>
           <h2 class="hud__cartao-titulo">Alerta anti-esmagamento</h2>
@@ -553,75 +615,108 @@
             Objeto detectado a menos de 5 cm — fechamento da cancela bloqueado.
           </p>
         </section>
-
-        <!-- Histórico de eventos (Victor insere <li class="hud__log-item">) -->
-        <section class="hud__cartao hud__cartao--log glass-panel" aria-labelledby="hud-log-titulo">
-          <h2 id="hud-log-titulo" class="hud__cartao-titulo">Eventos recentes</h2>
-          <ol id="hud-lista-eventos" class="hud__log">
-            <li class="hud__log-item hud__log-item--vazio">Nenhum evento registrado nesta sessão.</li>
-          </ol>
-        </section>
       </aside>
     </div>
 
-    <!-- 11.3 DOCK INFERIOR: controles + console JSON ------------------------->
+    <!-- ======================================================================
+         4.3 DOCK INFERIOR: ações + terminal Node-RED
+         ====================================================================== -->
     <footer class="hud__rodape bottom-dock glass-panel pointer-auto">
 
-      <nav class="hud__controles" aria-label="Controles de simulação">
+      <nav class="hud__controles" aria-label="Ações de simulação do controlador">
         <h2 class="hud__controles-titulo">Simulação do controlador</h2>
 
         <div class="hud__botoes botoes">
-          <!-- IDs são contrato do script.js (Victor): não renomear -->
-          <button id="btn-acesso-autorizado" class="btn btn--autorizado action-btn btn-auth" type="button"
-                  data-acao="acesso-autorizado">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-            <span>Acesso autorizado<br><small>RFID + LPR válidos</small></span>
+          <!-- 1) TAG 1 AUTORIZADA -->
+          <button id="btn-tag1" class="btn action-btn btn-auth" type="button"
+                  data-acao="tag1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            <span>Tag 1 Autorizada<br><small>B3 28 BD 40 · abre 90°</small></span>
           </button>
 
-          <button id="btn-acesso-negado" class="btn btn--negado action-btn btn-deny" type="button"
-                  data-acao="acesso-negado">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
-            <span>Acesso negado<br><small>tag/placa inválida</small></span>
+          <!-- 2) TAG 2 AUTORIZADA -->
+          <button id="btn-tag2" class="btn action-btn btn-auth" type="button"
+                  data-acao="tag2">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            <span>Tag 2 Autorizada<br><small>86 7F D0 19 · abre 90°</small></span>
           </button>
 
-          <button id="btn-obstaculo" class="btn btn--obstaculo action-btn btn-obs" type="button"
+          <!-- 3) LER PLACA (LPR) -->
+          <button id="btn-ler-placa" class="btn action-btn btn-lpr" type="button"
+                  data-acao="ler-placa">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+              <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+            <span>Ler Placa (ABC-1D23)<br><small>Câmera LPR · OCR</small></span>
+          </button>
+
+          <!-- 4) TAG NÃO CADASTRADA -->
+          <button id="btn-nao-cadastrada" class="btn action-btn btn-deny" type="button"
+                  data-acao="tag-invalida">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="15" y1="9" x2="9" y2="15"></line>
+              <line x1="9" y1="9" x2="15" y2="15"></line>
+            </svg>
+            <span>Tag Não Cadastrada<br><small>FF 12 9A 04 · nega acesso</small></span>
+          </button>
+
+          <!-- 5) OBSTÁCULO -->
+          <button id="btn-obstaculo" class="btn action-btn btn-obs" type="button"
                   data-acao="obstaculo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-            <span>Obstáculo &lt; 5 cm<br><small>trava anti-esmagamento</small></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span>Obstáculo (&lt; 5 cm)<br><small>3,2 cm · trava anti-esmagamento</small></span>
           </button>
 
-          <button id="btn-reset" class="btn btn--reset action-btn btn-free" type="button"
-                  data-acao="reset">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"></path><circle cx="7" cy="17" r="2"></circle><path d="M9 17h6"></path><circle cx="17" cy="17" r="2"></circle></svg>
-            <span>Resetar sistema<br><small>volta ao estado inicial</small></span>
+          <!-- 6) LIBERAR PASSAGEM -->
+          <button id="btn-liberar" class="btn action-btn btn-free" type="button"
+                  data-acao="liberar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M5 12h14"></path>
+              <path d="M13 6l6 6-6 6"></path>
+              <path d="M3 6v12"></path>
+            </svg>
+            <span>Liberar Passagem<br><small>54,0 cm · fecha em segurança</small></span>
           </button>
         </div>
       </nav>
 
-      <!-- Console de logs JSON (espelha os payloads enviados ao Node-RED) -->
+      <!-- Terminal estilo Node-RED / MQTT -->
       <div class="mqtt-console" aria-label="Console de telemetria JSON">
         <div class="console-bar">
           <div class="console-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-          <strong>NODE-RED / MQTT · JSON</strong>
+          <strong>NODE-RED SERIAL IN</strong>
+          <span class="console-tag">nó: debug 1 • JSON</span>
         </div>
         <div id="terminal-logs" role="log" aria-live="off"></div>
       </div>
 
-      <!-- Rodapé informativo: modo de visualização + dica -->
+      <!-- Rodapé informativo -->
       <div class="hud__rodape-info">
         <p class="hud__modo">Modo: <strong id="hud-modo">AR — marcador Hiro</strong></p>
         <a id="hud-alternar-modo" class="hud__alternar-modo" href="?ar=0">Ver em 3D sem câmera</a>
-        <p class="hud__dica">No celular: aponte para o marcador Hiro impresso (assets/marcadores/hiro.png).</p>
+        <p class="hud__dica">No celular/tablet: aponte para o marcador Hiro (assets/marcadores/hiro.png).</p>
       </div>
     </footer>
 
-    <!-- 11.4 Aviso/erro (permissão de câmera, HTTP, marcador) --------------->
+    <!-- Aviso/erro de câmera, HTTP ou marcador -->
     <div id="hud-aviso" class="hud__aviso" role="status" hidden>
       <p id="hud-aviso-texto">Aviso</p>
     </div>
   </div>
 
-  <!-- Fallback para navegadores sem JavaScript (o WebAR exige JS). -->
+  <!-- Fallback para navegadores sem JavaScript. -->
   <noscript>
     <p style="color:#fff;font-family:sans-serif;padding:16px">
       Este painel WebAR precisa de JavaScript habilitado para renderizar a cena 3D.
@@ -629,11 +724,10 @@
   </noscript>
 
   <!-- ==========================================================================
-       12. SCRIPTS
-       - ./script.js (Victor) -> simulação, eventos, HUD e payloads JSON.
-         "defer" garante execução depois do parse e depois do bootstrap abaixo.
-       - Bootstrap (abaixo) -> decide AR x inspeção, expõe window.CANCELA_AR e
-         liga os controles puramente visuais (ficha, GPIO, presets, mute).
+       5. SCRIPTS
+       - ./script.js      -> simulação IoT, LPR, anti-esmagamento, HUD e JSON.
+       - bootstrap abaixo -> decide AR x inspeção, expõe window.CANCELA_AR e liga
+         os controles puramente visuais (ficha, GPIO, presets de câmera).
        ========================================================================== -->
   <script src="./script.js" defer></script>
 
@@ -644,8 +738,7 @@
        AR      : ?ar=1 (padrão) — marcador Hiro + webcam.
        INSPEÇÃO: ?ar=0 — sem AR.js, câmera virtual (arraste para olhar), fundo
                  opaco. Ideal para desktop/apresentação sem marcador impresso.
-       Este bloco NÃO contém regra de negócio: apenas reparenta o mundo 3D,
-       resolve referências e liga botões de UI.
+       Este bloco NÃO contém regra de negócio.
        ========================================================================= */
     (function bootstrapModoVisual() {
       'use strict';
@@ -660,10 +753,7 @@
       var elAlternar = document.getElementById('hud-alternar-modo');
       var rigPreview = null;
 
-      /* --------------------------------------------------------------------
-         Fallback do modelo 3D: se o .glb falhar, mostra a carroceria de
-         primitivas para o veículo não desaparecer da cena.
-         -------------------------------------------------------------------- */
+      /* Fallback do modelo 3D: se o .glb falhar, mostra a carroceria primitiva. */
       var modeloCarro = document.getElementById('modelo-carro');
       if (modeloCarro) {
         modeloCarro.addEventListener('model-error', function () {
@@ -681,11 +771,17 @@
         CENA.appendChild(MUNDO);
         MARCADOR.parentNode.removeChild(MARCADOR);
 
-        /* 2) Fundo opaco porque não há vídeo de câmera atrás da cena. */
+        /* 2) Remove a câmera do AR.js para não disputar o render com a câmera
+              virtual criada abaixo. */
+        var cameraAr = document.getElementById('camera-ar');
+        if (cameraAr && cameraAr.parentNode) {
+          cameraAr.parentNode.removeChild(cameraAr);
+        }
+
+        /* 3) Fundo opaco porque não há vídeo de webcam atrás da cena. */
         CENA.setAttribute('background', 'color: #090d16; transparent: false');
 
-        /* 3) Câmera virtual dentro de um "rig": o rig guarda a pose e o
-              look-controls gira apenas a câmera local. */
+        /* 4) Câmera virtual dentro de um rig (look-controls gira só a câmera). */
         rigPreview = document.createElement('a-entity');
         rigPreview.setAttribute('id', 'rig-preview');
         rigPreview.setAttribute('position', '6.2 4.2 7.4');
@@ -693,7 +789,6 @@
 
         var cam = document.createElement('a-camera');
         cam.setAttribute('id', 'camera-preview');
-        /* A primitiva <a-camera> traz position "0 1.6 0" por padrão. */
         cam.setAttribute('position', '0 0 0');
         cam.setAttribute('fov', '50');
         cam.setAttribute('near', '0.05');
@@ -701,10 +796,11 @@
         cam.setAttribute('look-controls', 'enabled: true; magicWindowTrackingEnabled: false; touchEnabled: true');
         cam.setAttribute('wasd-controls', 'enabled: false');
 
-        rigPreview.appendChild(cam);
+        /* A cena recebe o rig ANTES da câmera: criar um <a-camera> fora de uma
+           <a-scene> gera o aviso "attaching <A-ENTITY> outside of a scene". */
         CENA.appendChild(rigPreview);
+        rigPreview.appendChild(cam);
 
-        /* 4) HUD: rótulo e link para voltar ao modo AR. */
         if (elModo) { elModo.textContent = 'Inspeção 3D — sem câmera'; }
         if (elAlternar) {
           elAlternar.setAttribute('href', './');
@@ -717,8 +813,6 @@
 
       /* --------------------------------------------------------------------
          PRESETS DE CÂMERA (somente inspeção)
-         Posições em metros e rotações em graus. O alvo de cada preset foi
-         convertido em yaw/pitch para o rig (câmera olha para -Z por padrão).
          -------------------------------------------------------------------- */
       var PRESETS = {
         geral:   { posicao: '6.2 4.2 7.4', rotacao: '-19 43 0' },
@@ -727,9 +821,22 @@
       };
 
       window.setCameraPreset = function (nome) {
-        if (!rigPreview || !PRESETS[nome]) { return; }
-        rigPreview.setAttribute('position', PRESETS[nome].posicao);
-        rigPreview.setAttribute('rotation', PRESETS[nome].rotacao);
+        if (!PRESETS[nome]) { return; }
+
+        if (rigPreview) {
+          /* Modo inspeção: move a câmera virtual. */
+          rigPreview.setAttribute('position', PRESETS[nome].posicao);
+          rigPreview.setAttribute('rotation', PRESETS[nome].rotacao);
+        } else {
+          /* Modo AR: a câmera é a do aparelho; o preset ajusta a escala da
+             maquete sobre o marcador Hiro (foco na cancela / vista geral). */
+          var mundoAR = document.getElementById('mundo-ar');
+          var escalas = { geral: '1 1 1', cancela: '1.22 1.22 1.22', aerea: '0.82 0.82 0.82' };
+          if (mundoAR && escalas[nome]) {
+            mundoAR.setAttribute('scale', escalas[nome]);
+          }
+        }
+
         document.querySelectorAll('.cam-btn').forEach(function (b) {
           b.classList.toggle('active', b.dataset.preset === nome);
         });
@@ -742,7 +849,7 @@
       });
 
       /* --------------------------------------------------------------------
-         FICHA TÉCNICA (mobile): abre/fecha o painel esquerdo sobre a cena.
+         FICHA TÉCNICA (tablet/celular): abre/fecha o painel esquerdo.
          -------------------------------------------------------------------- */
       var btnFicha = document.getElementById('btn-ficha');
       if (btnFicha) {
@@ -767,7 +874,7 @@
       }
 
       /* --------------------------------------------------------------------
-         API PÚBLICA para o script.js (Victor). Nenhuma regra de negócio aqui.
+         API PÚBLICA para o script.js. Nenhuma regra de negócio aqui.
          -------------------------------------------------------------------- */
       window.CANCELA_AR = {
         modo: modoInspecao ? 'inspecao' : 'ar',
@@ -782,7 +889,10 @@
           veiculo: document.getElementById('veiculo-3d'),
           textoPlaca: document.getElementById('texto-placa-3d'),
           textoTotem: document.getElementById('texto-totem-3d'),
-          cameraLpr: document.getElementById('camera-lpr')
+          cameraLpr: document.getElementById('camera-lpr'),
+          campoVisaoLpr: document.getElementById('campo-visao-lpr'),
+          modeloCarro: document.getElementById('modelo-carro'),
+          carroceriaFallback: document.getElementById('carroceria-fallback')
         }
       };
     })();

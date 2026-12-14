@@ -54,7 +54,19 @@ html,
 body {
   margin: 0;
   height: 100%;
+  /* Fundo transparente: a webcam do AR.js é um <video> atrás do canvas. */
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Fundo escuro de segurança APENAS atrás do vídeo (não cobre a câmera). */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -3;
   background: var(--bg-deep);
+  pointer-events: none;
 }
 
 body {
@@ -77,6 +89,8 @@ a-scene,
   width: 100%;
   height: 100%;
   z-index: 0;
+  background: transparent !important;
+  background-color: transparent !important;
 }
 
 /* O canvas do A-Frame recebe o arrastar/olhar no modo inspeção. */
@@ -86,6 +100,46 @@ a-scene canvas.a-canvas {
   left: 0;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* =============================================================================
+   CORREÇÃO DA CÂMERA DO AR.js (vídeo da webcam sumindo após ~1 s)
+   -----------------------------------------------------------------------------
+   O AR.js injeta um <video> com a webcam no <body>. Se html, body, canvas ou
+   qualquer wrapper opaco ficar por cima, o vídeo parece "desligar".
+   Ordem de camadas deste arquivo:
+     -3  body::before   -> fundo escuro de segurança
+     -2  video          -> webcam (sempre atrás de tudo)
+     -1  .a-canvas      -> render 3D, transparente no modo AR
+      0  a-scene       -> contexto da cena (fundo transparente)
+     10  .hud-layer    -> HUD (somente .pointer-auto recebe cliques)
+   ========================================================================== */
+html,
+body,
+.hud-layer,
+.a-canvas,
+a-scene,
+#cena-ar {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Vídeo injetado pelo AR.js: fixo, cobrindo a tela, sem barras pretas. */
+video {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  object-fit: cover !important;
+  z-index: -2 !important;
+  pointer-events: none;
+}
+
+/* O canvas fica entre o vídeo e o HUD. */
+.a-canvas {
+  z-index: -1 !important;
 }
 
 /* Camada do HUD: cobre a tela, mas deixa os cliques atravessarem. */
@@ -317,9 +371,12 @@ a-scene canvas.a-canvas {
   border-color: rgba(245, 158, 11, 0.35);
 }
 
-/* No AR a câmera é a do celular: presets não fazem sentido. */
-body.modo-ar .cam-controls {
-  display: none;
+/* Os presets continuam visíveis no AR (ajustam a maquete sobre o marcador).
+   Em telas muito estreitas são ocultados para não espremer o cabeçalho. */
+@media (max-width: 860px) {
+  body.modo-ar .cam-controls {
+    display: none;
+  }
 }
 
 /* A ficha só precisa do botão em telas pequenas. */
@@ -880,9 +937,10 @@ body.modo-ar .cam-controls {
   color: var(--text-secondary);
 }
 
+/* Grid 2x3: seis ações em duas linhas de três botões (desktop). */
 .hud__botoes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -1365,4 +1423,260 @@ body.modo-ar .cam-controls {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* =============================================================================
+   9. AJUSTES DA VERSÃO FINAL — SENAI CENTROWEG
+   ============================================================================= */
+
+/* Contêiner principal e HUD sempre transparentes (a webcam fica atrás). */
+#hud,
+.middle-panels,
+.telemetry-stack {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Título completo do cabeçalho */
+.hud__titulo {
+  font-size: 0.94rem;
+  line-height: 1.22;
+}
+
+.hud__titulo-destaque {
+  color: #fbbf24;
+}
+
+/* O canvas precisa receber o toque para a inspeção 3D (raycasting). */
+a-scene canvas.a-canvas {
+  pointer-events: auto !important;
+}
+
+/* Botão auxiliar da ficha em tablet/celular */
+.btn-icone--ficha {
+  display: none;
+}
+
+/* ---------------------------------------------------- status da cancela */
+#hud-painel[data-status="fechada"] {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+#hud-painel[data-status="fechada"] .hud__status {
+  color: #fca5a5;
+}
+
+#hud-painel[data-status="fechada"] .status-led {
+  background: var(--accent-rose);
+  box-shadow: 0 0 12px var(--accent-rose);
+}
+
+#hud-painel[data-status="aberta"] {
+  border-color: rgba(16, 185, 129, 0.55);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.16), 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+}
+
+#hud-painel[data-status="aberta"] .hud__status {
+  color: #6ee7b7;
+}
+
+#hud-painel[data-status="aberta"] .status-led {
+  background: var(--accent-emerald);
+  box-shadow: 0 0 12px var(--accent-emerald);
+}
+
+#hud-painel[data-status="negado"] .hud__status {
+  color: #fca5a5;
+}
+
+#hud-painel[data-status="bloqueio"] .hud__status {
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+/* ======================================================= card de hardware */
+.info-componente {
+  margin-top: 2px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.24);
+}
+
+.info-componente h3 {
+  margin: 0 0 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.info-componente ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+
+.info-componente li::before {
+  content: '› ';
+  color: var(--accent-amber);
+}
+
+/* -------------------------------------------------- ações coloridas 2x3 */
+.btn-lpr {
+  color: #bae6fd;
+  border-color: rgba(14, 165, 233, 0.5);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.30), rgba(2, 132, 199, 0.16));
+}
+
+.action-btn {
+  font-size: 0.7rem;
+}
+
+/* -------------------------------------------------------- terminal JSON */
+.console-bar {
+  justify-content: flex-start;
+}
+
+.console-bar strong {
+  flex: 1 1 auto;
+  color: #cbd5e1;
+  letter-spacing: 0.04em;
+}
+
+.console-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.25);
+  color: #7dd3fc;
+  font-size: 0.55rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mqtt-console {
+  height: 104px;
+}
+
+/* Em tablet o card de hardware e a telemetria precisam caber sem espremer. */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .hud__titulo {
+    font-size: 0.82rem;
+  }
+
+  .cam-btn {
+    font-size: 0.62rem;
+    padding: 5px 7px;
+  }
+}
+
+/* O botão da ficha aparece no tablet/celular (a ficha abre sobre a cena). */
+@media (max-width: 1180px) {
+  body.modo-ar #btn-ficha,
+  body.modo-inspecao #btn-ficha {
+    display: inline-flex;
+  }
+}
+
+/* Em telas estreitas o grid 2x3 vira 2 colunas (3 linhas). */
+@media (max-width: 860px) {
+  .hud__botoes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mqtt-console {
+    height: 92px;
+  }
+}
+
+/* =============================================================================
+   10. GARANTIA FINAL DA CÂMERA — A CENA NUNCA ESCONDE O VÍDEO DA WEBCAM
+   -----------------------------------------------------------------------------
+   Estas regras usam !important de propósito e ficam no FIM do arquivo, para
+   vencer qualquer estilo inline que o A-Frame (modo embedded) ou o AR.js
+   apliquem no <a-scene>, no container e no canvas depois do carregamento.
+
+   Ordem final das camadas (do fundo para a frente):
+     -3  body::before    -> fundo escuro de segurança
+     -2  video (AR.js)   -> imagem da webcam, tela cheia, object-fit: cover
+     -1  .a-canvas       -> render 3D transparente (alpha: true)
+      0  a-scene        -> contexto da cena, sem fundo
+     10  .hud-layer      -> HUD (só .pointer-auto recebe cliques)
+     40  #hud-aviso      -> avisos
+   ========================================================================== */
+html,
+body,
+#hud,
+.hud-layer,
+.hud__conteudo,
+.middle-panels,
+.telemetry-stack,
+a-scene,
+#cena-ar,
+#cena-ar .a-canvas,
+.a-canvas {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* O A-Frame embedded aplica "position: relative; height: 100%" via inline
+   style. Sem fixar a cena na viewport, o canvas pode perder altura e o vídeo
+   da câmera parece "apagar" depois do primeiro segundo. */
+a-scene,
+#cena-ar {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
+/* Canvas do render: sempre transparente, tela cheia e acima do vídeo. */
+.a-canvas,
+#cena-ar canvas.a-canvas {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  display: block !important;
+  z-index: -1 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Vídeo do AR.js: cobre a tela inteira atrás de tudo. */
+#arjs-video,
+video {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  min-width: 100vw !important;
+  min-height: 100vh !important;
+  object-fit: cover !important;
+  object-position: center center !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  z-index: -2 !important;
+  pointer-events: none !important;
+}
+
+/* No modo de inspeção (?ar=0) não há vídeo: o fundo escuro fica no próprio
+   componente de background da cena, não em CSS, para não cobrir a webcam. */
+body.modo-inspecao::before {
+  background: var(--bg-deep);
 }

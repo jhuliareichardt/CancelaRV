@@ -1,757 +1,854 @@
 /**
  * ============================================================================
- * PROJETO .....: Sistema Inteligente de Controle de Acesso para Estacionamentos
- *                com Sistema Anti-Esmagamento — Gêmeo Digital / WebAR
+ * PROJETO .....: SENAI CENTROWEG — Sistema Inteligente de Controle de Acesso
+ *                Estacionamento com Sistema Anti-Esmagamento — Gêmeo Digital WebAR
  * DISCIPLINA ..: Realidade Virtual aplicada à Simulação Industrial — MA77 / SENAI
- * RESPONSÁVEL .: Victor — Lógica de Simulação IoT, LPR/OCR, Anti-Esmagamento
- *                e Integração HUD / Cena 3D / Payloads JSON (Node-RED)
+ * RESPONSÁVEL .: Victor Gabriel Kostetzer — simulação IoT, LPR/OCR,
+ *                anti-esmagamento, HUD e payloads JSON (Node-RED/MQTT)
+ * REVISÃO .....: João Vitor Kasteller Debeterco — integração WebAR/A-Frame
  * ARQUIVO .....: script.js
+ * ----------------------------------------------------------------------------
+ * O QUE ESTE ARQUIVO FAZ
+ *   1. Lê os elementos da cena 3D expostos por window.CANCELA_AR (index.html).
+ *   2. Simula o controlador ESP32: RFID MFRC522, LPR, HC-SR04, servo SG90,
+ *      LED (GPIO 2) e buzzer (GPIO 12).
+ *   3. Atualiza o HUD industrial e publica os payloads JSON no terminal.
+ *   4. Permite clicar nos componentes 3D para inspecionar a pinagem.
  * ============================================================================
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-    'use strict';
-  
-    // ==========================================================================
-    // 1. REFERÊNCIAS DA API PÚBLICA (window.CANCELA_AR) E ELEMENTOS DO DOM
-    // ==========================================================================
-    const app = window.CANCELA_AR || {};
-    const refs = app.refs || {};
-  
-    // Cena 3D (A-Frame)
-    const cena = app.cena || document.getElementById('cena-ar');
-    const marcador = app.marcador || document.getElementById('marcador-hiro');
-    const bracoCancela = refs.bracoCancela || document.getElementById('braco-cancela');
-    const ledStatus = refs.ledStatus || document.getElementById('led-status');
-    const feixeUltrassonico = refs.feixeUltrassonico || document.getElementById('feixe-ultrassonico');
-    const veiculo = refs.veiculo || document.getElementById('veiculo-3d');
-    const textoPlaca3d = refs.textoPlaca || document.getElementById('texto-placa-3d');
-    const textoTotem3d = refs.textoTotem || document.getElementById('texto-totem-3d');
-  
-    // HUD — Conexão e Avisos
-    const hudConexao = document.getElementById('hud-conexao');
-    const hudConexaoTexto = document.getElementById('hud-conexao-texto');
-    const hudAviso = document.getElementById('hud-aviso');
-    const hudAvisoTexto = document.getElementById('hud-aviso-texto');
-  
-    // HUD — Painel Operacional e Métricas
-    const hudPainel = document.getElementById('hud-painel');
-    const hudStatus = document.getElementById('hud-status');
-    const hudStatusDetalhe = document.getElementById('hud-status-detalhe');
-    const hudPlaca = document.getElementById('hud-placa');
-    const hudDistancia = document.getElementById('hud-distancia');
-    const hudRfid = document.getElementById('hud-rfid');
-    const hudEvento = document.getElementById('hud-evento');
-  
-    // HUD — Alerta Anti-Esmagamento e Histórico
-    const hudAlerta = document.getElementById('hud-alerta');
-    const hudAlertaTexto = document.getElementById('hud-alerta-texto');
-    const hudListaEventos = document.getElementById('hud-lista-eventos');
-  
-    // Controles de Simulação
-    const btnAutorizado = document.getElementById('btn-acesso-autorizado');
-    const btnNegado = document.getElementById('btn-acesso-negado');
-    const btnObstaculo = document.getElementById('btn-obstaculo');
-    const btnReset = document.getElementById('btn-reset');
-    const btnMute = document.getElementById('btn-mute');
+  'use strict';
 
-    // HUD complementar (painéis técnicos unificados — ex-Projeto_VR)
-    const distanciaValor = document.getElementById('distancia-valor');
-    const distanciaBarra = document.getElementById('distancia-barra');
-    const hudLedDot = document.getElementById('hud-led-dot');
-    const hudLedState = document.getElementById('hud-led-state');
-    const hudBuzzerDot = document.getElementById('hud-buzzer-dot');
-    const hudBuzzerState = document.getElementById('hud-buzzer-state');
-    const terminalLogs = document.getElementById('terminal-logs');
-  
-    // ==========================================================================
-    // 2. BANCO DE CREDENCIAIS CADASTRADAS (PAR RFID MFRC522 + PLACA LPR)
-    // ==========================================================================
-    const VEICULOS_AUTORIZADOS = [
-      { uid: 'B3:28:BD:40', placa: 'QWE-4A21', motorista: 'Colaborador SENAI #01' },
-      { uid: '86:7F:D0:19', placa: 'SCX-9B88', motorista: 'Frota Técnica #02' },
-      { uid: '4A:91:C2:0E', placa: 'ABC-1D23', motorista: 'Visitante Credenciado #03' }
-    ];
-  
-    const VEICULO_NAO_CADASTRADO = {
-      uid: '9F:12:A0:77',
-      placa: 'XXX-0000'
-    };
-  
-    // ==========================================================================
-    // 3. ESTADO OPERACIONAL DO CONTROLADOR (GÊMEO DIGITAL ESP32)
-    // ==========================================================================
-    const estado = {
-      cancelaAberta: false,
-      obstaculoAtivo: false,
-      aguardandoFechamento: false,
-      indiceVeiculo: 0,
-      timerFechamento: null,
-      timerReavaliacao: null,
-      intervaloAlarme: null,
-      audioCtx: null,
-      somMudo: false,
-      timerBuzzerHud: null
-    };
-  
-    // ==========================================================================
-    // 4. SISTEMA DE ÁUDIO (WEB AUDIO API + FALLBACK PARA ASSETS #sfx-*)
-    // ==========================================================================
-    function garantirAudioContext() {
-      if (!estado.audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) {
-          estado.audioCtx = new AudioContextClass();
-        }
-      }
-      if (estado.audioCtx?.state === 'suspended') {
-        estado.audioCtx.resume().catch(() => {});
-      }
+  // ==========================================================================
+  // 1. REFERÊNCIAS DA API PÚBLICA E ELEMENTOS DO DOM
+  // ==========================================================================
+  const app = window.CANCELA_AR || {};
+  const refs = app.refs || {};
+
+  const cena = app.cena || document.getElementById('cena-ar');
+  const marcador = app.marcador || document.getElementById('marcador-hiro');
+
+  const bracoCancela = refs.bracoCancela || document.getElementById('braco-cancela');
+  const ledStatus = refs.ledStatus || document.getElementById('led-status');
+  const feixeUltrassonico = refs.feixeUltrassonico || document.getElementById('feixe-ultrassonico');
+  const veiculo = refs.veiculo || document.getElementById('veiculo-3d');
+  const textoPlaca3d = refs.textoPlaca || document.getElementById('texto-placa-3d');
+  const textoTotem3d = refs.textoTotem || document.getElementById('texto-totem-3d');
+  const campoVisaoLpr = refs.campoVisaoLpr || document.getElementById('campo-visao-lpr');
+
+  // HUD — conexão e avisos
+  const hudConexao = document.getElementById('hud-conexao');
+  const hudConexaoTexto = document.getElementById('hud-conexao-texto');
+  const hudAviso = document.getElementById('hud-aviso');
+  const hudAvisoTexto = document.getElementById('hud-aviso-texto');
+
+  // HUD — status e métricas
+  const hudPainel = document.getElementById('hud-painel');
+  const hudStatus = document.getElementById('hud-status');
+  const hudStatusDetalhe = document.getElementById('hud-status-detalhe');
+  const hudPlaca = document.getElementById('hud-placa');
+  const hudDistancia = document.getElementById('hud-distancia');
+  const hudRfid = document.getElementById('hud-rfid');
+  const hudEvento = document.getElementById('hud-evento');
+
+  // HUD — sensor, atuadores, alerta e terminal
+  const distanciaValor = document.getElementById('distancia-valor');
+  const distanciaBarra = document.getElementById('distancia-barra');
+  const hudLedDot = document.getElementById('hud-led-dot');
+  const hudLedState = document.getElementById('hud-led-state');
+  const hudBuzzerDot = document.getElementById('hud-buzzer-dot');
+  const hudBuzzerState = document.getElementById('hud-buzzer-state');
+  const hudAlerta = document.getElementById('hud-alerta');
+  const hudAlertaTexto = document.getElementById('hud-alerta-texto');
+  const terminalLogs = document.getElementById('terminal-logs');
+
+  // HUD — card de inspeção de hardware
+  const infoTitulo = document.getElementById('info-titulo');
+  const infoDesc = document.getElementById('info-desc');
+  const infoComponente = document.getElementById('info-componente');
+  const infoComponenteTitulo = document.getElementById('info-componente-titulo');
+  const infoComponenteSpecs = document.getElementById('info-componente-specs');
+
+  // Controles
+  const btnTag1 = document.getElementById('btn-tag1');
+  const btnTag2 = document.getElementById('btn-tag2');
+  const btnLerPlaca = document.getElementById('btn-ler-placa');
+  const btnNaoCadastrada = document.getElementById('btn-nao-cadastrada');
+  const btnObstaculo = document.getElementById('btn-obstaculo');
+  const btnLiberar = document.getElementById('btn-liberar');
+  const btnMute = document.getElementById('btn-mute');
+
+  // ==========================================================================
+  // 2. CREDENCIAIS E COMPONENTES DO RELATÓRIO
+  // ==========================================================================
+  const TAGS_AUTORIZADAS = {
+    tag1: { tag: 'B3 28 BD 40', uid: 'B3:28:BD:40' },
+    tag2: { tag: '86 7F D0 19', uid: '86:7F:D0:19' }
+  };
+
+  const TAG_INVALIDA = { tag: 'FF 12 9A 04', uid: 'FF:12:9A:04' };
+  const PLACA_VALIDA = 'ABC-1D23';
+  const PLACA_INVALIDA = 'XXX-0000';
+
+  /** Fichas técnicas exibidas ao clicar nos componentes 3D. */
+  const DETALHES_COMPONENTES = {
+    esp32: {
+      nome: 'ESP32 DevKit V1',
+      descricao: 'Controlador principal da guarita: executa o firmware, lê o RFID, dispara o HC-SR04, comanda o servo e publica a telemetria.',
+      specs: [
+        'MCU dual-core 240 MHz · Wi-Fi 802.11 b/g/n',
+        'Alimentação 5 V (USB) / lógica 3,3 V',
+        'RFID: SDA 5 · RST 22 · SCK 18 · MOSI 23 · MISO 19',
+        'HC-SR04: TRIG 4 · ECHO 34',
+        'Servo SG90: PWM GPIO 13',
+        'LED GPIO 2 · Buzzer GPIO 12'
+      ]
+    },
+    rfid: {
+      nome: 'Leitor RFID MFRC522',
+      descricao: 'Leitor de tags a 13,56 MHz no totem frontal. A UID lida é comparada ao banco de credenciais antes da liberação.',
+      specs: [
+        'Frequência: 13,56 MHz · interface SPI',
+        'SDA/SS GPIO 5 · RST GPIO 22',
+        'SCK GPIO 18 · MOSI GPIO 23 · MISO GPIO 19',
+        'Alcance típico: 2 a 5 cm',
+        'Tags válidas: B3 28 BD 40 e 86 7F D0 19'
+      ]
+    },
+    ultrassonico: {
+      nome: 'Sensor HC-SR04',
+      descricao: 'Mede a distância sob a cancela. Abaixo de 5 cm aciona a trava anti-esmagamento e impede o fechamento do braço.',
+      specs: [
+        'Ultrassom a 40 kHz · alcance 2 a 400 cm',
+        'TRIG GPIO 4 · ECHO GPIO 34',
+        'Leitura normal simulada: 54,0 cm',
+        'Bloqueio simulado: 3,2 cm (trava em 5,0 cm)',
+        'Feixe verde = livre · feixe vermelho = bloqueado'
+      ]
+    },
+    servo: {
+      nome: 'Servomotor SG90',
+      descricao: 'Atua na articulação da cancela. O braço parte de 0° (fechado) e sobe para 90° (aberto), girando pela ponta esquerda.',
+      specs: [
+        'Sinal PWM no GPIO 13',
+        'Curso de 0° a 180° · torque ~1,8 kg·cm',
+        'Posição fechada: 0° (barra horizontal)',
+        'Posição aberta: 90° (barra vertical)',
+        'Tempo de abertura/fechamento: 1,2 s'
+      ]
+    },
+    lpr: {
+      nome: 'Câmera LPR / OCR',
+      descricao: 'Câmera de visão computacional instalada no topo da guarita. Reconhece a placa do veículo e cruza a leitura com a tag RFID.',
+      specs: [
+        'Campo de visão apontado para a pista',
+        'OCR da placa ABC-1D23',
+        'Autenticação combinada: LPR + RFID',
+        'Confiança simulada: 98%',
+        'Evento publicado em ctw/cancela/eventos'
+      ]
     }
-  
-    function tocarBuzzer(tipo) {
-      // Respeita o botão "Buzzer ativo/mudo" do HUD (integração da interface).
-      if (estado.somMudo) return;
+  };
 
-      // Sinaliza o atuador no painel (independe de áudio externo existir).
-      sinalizarBuzzerHud(tipo);
+  // ==========================================================================
+  // 3. ESTADO OPERACIONAL DO CONTROLADOR
+  // ==========================================================================
+  const estado = {
+    cancelaAberta: false,
+    obstaculoAtivo: false,
+    aguardandoFechamento: false,
+    timerFechamento: null,
+    intervaloAlarme: null,
+    timerBuzzerHud: null,
+    audioCtx: null,
+    somMudo: false,
+    lprEmAndamento: false
+  };
 
-      // Tenta tocar áudio externo se Julia tiver registrado em <a-assets>
-      const mapaSfx = {
-        ok: '#sfx-ok',
-        erro: '#sfx-erro',
-        alarme: '#sfx-alarme'
-      };
-      const elAudio = document.querySelector(mapaSfx[tipo]);
-      if (elAudio?.play) {
-        elAudio.currentTime = 0;
-        elAudio.play().catch(() => {});
-        return;
-      }
-  
-      // Síntese sonora do buzzer passivo (GPIO 12 do ESP32) via Web Audio API
-      garantirAudioContext();
-      if (!estado.audioCtx) return;
-  
-      const agora = estado.audioCtx.currentTime;
-      const osc = estado.audioCtx.createOscillator();
-      const ganho = estado.audioCtx.createGain();
-  
-      if (tipo === 'ok') {
-        // Dois bipes agudos curtos de confirmação
+  // ==========================================================================
+  // 4. ÁUDIO DO BUZZER (WEB AUDIO API)
+  // ==========================================================================
+  function garantirAudioContext() {
+    if (!estado.audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) { estado.audioCtx = new AudioContextClass(); }
+    }
+    if (estado.audioCtx?.state === 'suspended') {
+      estado.audioCtx.resume().catch(() => {});
+    }
+  }
+
+  /**
+   * Toca o buzzer passivo (GPIO 12) por síntese.
+   * ok   -> bip duplo curto (acesso liberado)
+   * erro -> bip longo de 300 ms (acesso negado)
+   * alarme -> bipe intermitente do anti-esmagamento
+   */
+  function tocarBuzzer(tipo) {
+    sinalizarBuzzerHud(tipo);
+    if (estado.somMudo) { return; }
+
+    garantirAudioContext();
+    if (!estado.audioCtx) { return; }
+
+    const ctx = estado.audioCtx;
+    const agora = ctx.currentTime;
+
+    if (tipo === 'ok') {
+      [0, 0.14].forEach((atraso, indice) => {
+        const osc = ctx.createOscillator();
+        const ganho = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(1046.5, agora); // Dó6
-        osc.frequency.setValueAtTime(1318.5, agora + 0.09); // Mi6
-        ganho.gain.setValueAtTime(0.12, agora);
-        ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.22);
+        osc.frequency.setValueAtTime(indice === 0 ? 1046.5 : 1318.5, agora + atraso);
+        ganho.gain.setValueAtTime(0.12, agora + atraso);
+        ganho.gain.exponentialRampToValueAtTime(0.001, agora + atraso + 0.1);
         osc.connect(ganho);
-        ganho.connect(estado.audioCtx.destination);
-        osc.start(agora);
-        osc.stop(agora + 0.23);
-      } else if (tipo === 'erro') {
-        // Tom grave contínuo de acesso negado
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(185, agora);
-        ganho.gain.setValueAtTime(0.14, agora);
-        ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.45);
-        osc.connect(ganho);
-        ganho.connect(estado.audioCtx.destination);
-        osc.start(agora);
-        osc.stop(agora + 0.46);
-      } else if (tipo === 'alarme') {
-        // Bipe intermitente de alerta anti-esmagamento
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(880, agora);
-        ganho.gain.setValueAtTime(0.09, agora);
-        ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.16);
-        osc.connect(ganho);
-        ganho.connect(estado.audioCtx.destination);
-        osc.start(agora);
-        osc.stop(agora + 0.17);
-      }
+        ganho.connect(ctx.destination);
+        osc.start(agora + atraso);
+        osc.stop(agora + atraso + 0.11);
+      });
+      return;
     }
-  
-    function iniciarAlarmeContinuo() {
-      pararAlarmeContinuo();
-      tocarBuzzer('alarme');
-      estado.intervaloAlarme = setInterval(() => {
-        if (estado.obstaculoAtivo) {
-          tocarBuzzer('alarme');
-        } else {
-          pararAlarmeContinuo();
-        }
-      }, 900);
+
+    const osc = ctx.createOscillator();
+    const ganho = ctx.createGain();
+    ganho.connect(ctx.destination);
+    osc.connect(ganho);
+
+    if (tipo === 'erro') {
+      // Bip longo de erro: 300 ms
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(180, agora);
+      ganho.gain.setValueAtTime(0.14, agora);
+      ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.3);
+      osc.start(agora);
+      osc.stop(agora + 0.31);
+    } else {
+      // Alarme intermitente do anti-esmagamento
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(880, agora);
+      ganho.gain.setValueAtTime(0.09, agora);
+      ganho.gain.exponentialRampToValueAtTime(0.001, agora + 0.16);
+      osc.start(agora);
+      osc.stop(agora + 0.17);
     }
-  
-    function pararAlarmeContinuo() {
-      if (estado.intervaloAlarme) {
-        clearInterval(estado.intervaloAlarme);
-        estado.intervaloAlarme = null;
-      }
-    }
-  
-    // ==========================================================================
-    // 5. FUNÇÕES DE ATUALIZAÇÃO DO HUD E PAYLOADS JSON (NODE-RED / MQTT)
-    // ==========================================================================
-    function atualizarMetrica(elemento, valor, vazio = false) {
-      if (!elemento) return;
-      elemento.textContent = valor;
-      if (vazio) {
-        elemento.setAttribute('data-vazio', 'true');
+  }
+
+  function iniciarAlarmeContinuo() {
+    pararAlarmeContinuo();
+    tocarBuzzer('alarme');
+    estado.intervaloAlarme = setInterval(() => {
+      if (estado.obstaculoAtivo) {
+        tocarBuzzer('alarme');
       } else {
-        elemento.removeAttribute('data-vazio');
+        pararAlarmeContinuo();
       }
+    }, 900);
+  }
 
-      // Ponte com o painel de telemetria do HC-SR04 (barra de 0 a 60 cm).
-      if (elemento === hudDistancia) {
-        atualizarBarraDistancia(valor, vazio);
-      }
+  function pararAlarmeContinuo() {
+    if (estado.intervaloAlarme) {
+      clearInterval(estado.intervaloAlarme);
+      estado.intervaloAlarme = null;
     }
+  }
 
-    /**
-     * Atualiza a barra do sensor ultrassônico e destaca a zona de perigo.
-     * @param {string} valorTexto Texto exibido no HUD (ex.: "3.2 cm").
-     * @param {boolean} vazio     true quando não há leitura válida.
-     */
-    function atualizarBarraDistancia(valorTexto, vazio = false) {
-      if (!distanciaValor || !distanciaBarra) return;
+  // ==========================================================================
+  // 5. ATUALIZAÇÃO DO HUD E PAYLOADS JSON
+  // ==========================================================================
+  function registrarPayload(payload) {
+    const json = JSON.stringify(payload);
+    console.info('[Node-RED MQTT]', json);
 
-      const cm = vazio ? NaN : parseFloat(String(valorTexto).replace(',', '.'));
-      const valido = Number.isFinite(cm);
+    if (!terminalLogs) { return; }
 
-      distanciaValor.textContent = vazio ? '— cm' : valorTexto;
+    const agora = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+    const linha = document.createElement('div');
+    linha.className = 'log-line latest';
 
-      const pct = valido ? Math.min(100, Math.max(3, (cm / 60) * 100)) : 0;
-      distanciaBarra.style.width = `${pct}%`;
+    const carimbo = document.createElement('span');
+    carimbo.className = 'log-time';
+    carimbo.textContent = `[${agora}] `;
 
-      const bloqueado = valido && cm < 5;
+    linha.appendChild(carimbo);
+    linha.appendChild(document.createTextNode(json));
+    Array.from(terminalLogs.children).forEach((el) => el.classList.remove('latest'));
+    terminalLogs.appendChild(linha);
+
+    while (terminalLogs.children.length > 7) {
+      terminalLogs.removeChild(terminalLogs.firstElementChild);
+    }
+    terminalLogs.scrollTop = terminalLogs.scrollHeight;
+  }
+
+  function atualizarMetrica(elemento, valor, vazio = false) {
+    if (!elemento) { return; }
+    elemento.textContent = valor;
+    if (vazio) {
+      elemento.setAttribute('data-vazio', 'true');
+    } else {
+      elemento.removeAttribute('data-vazio');
+    }
+  }
+
+  function atualizarDistancia(valorCm) {
+    const texto = `${valorCm.toFixed(1)} cm`;
+    const bloqueado = valorCm < 5;
+
+    if (distanciaValor) {
+      distanciaValor.textContent = texto;
       distanciaValor.classList.toggle('danger', bloqueado);
+    }
+    if (distanciaBarra) {
+      const pct = Math.min(100, Math.max(3, (valorCm / 60) * 100));
+      distanciaBarra.style.width = `${pct}%`;
       distanciaBarra.classList.toggle('danger', bloqueado);
     }
+    atualizarMetrica(hudDistancia, texto);
+  }
 
-    /**
-     * Espelha o payload JSON no console do dock inferior (Node-RED / MQTT).
-     * Mantém no máximo 6 linhas para não crescer indefinidamente.
-     */
-    function registrarTerminal(payloadObj) {
-      if (!terminalLogs) return;
+  function atualizarStatus(chave, titulo, detalhe) {
+    if (hudPainel) { hudPainel.dataset.status = chave; }
+    if (hudStatus) { hudStatus.textContent = titulo; }
+    if (hudStatusDetalhe) { hudStatusDetalhe.textContent = detalhe; }
+  }
 
-      const placeholder = terminalLogs.querySelector('.log-vazio');
-      if (placeholder) placeholder.remove();
+  /**
+   * Atualiza LED físico (3D) e o mini-card do HUD.
+   * #00e676 = liberado (HIGH) · #fbbf24 = alerta · #ef4444 = negado · #334155 = LOW
+   */
+  function atualizarLed(corHex) {
+    const cor = String(corHex).toLowerCase();
+    const ligado = cor !== '#334155';
 
-      const hora = new Date().toLocaleTimeString('pt-BR', { hour12: false });
-      const linha = document.createElement('div');
-      linha.className = 'log-line latest';
+    ledStatus?.setAttribute('material', {
+      color: corHex,
+      emissive: ligado ? corHex : '#000000',
+      emissiveIntensity: ligado ? 1.4 : 0.0,
+      roughness: 0.4,
+      metalness: 0.0
+    });
 
-      const carimbo = document.createElement('span');
-      carimbo.className = 'log-time';
-      carimbo.textContent = `[${hora}]`;
+    if (!hudLedDot || !hudLedState) { return; }
+    hudLedDot.classList.remove('led-on', 'led-warn', 'led-erro');
 
-      linha.appendChild(carimbo);
-      linha.appendChild(document.createTextNode(JSON.stringify(payloadObj)));
+    if (cor === '#00e676') {
+      hudLedDot.classList.add('led-on');
+      hudLedState.textContent = 'HIGH (3.3V)';
+    } else if (cor === '#fbbf24') {
+      hudLedDot.classList.add('led-warn');
+      hudLedState.textContent = 'HIGH (3.3V)';
+    } else if (cor === '#ef4444') {
+      hudLedDot.classList.add('led-erro');
+      hudLedState.textContent = 'HIGH (3.3V)';
+    } else {
+      hudLedState.textContent = 'LOW (0V)';
+    }
+  }
 
-      Array.from(terminalLogs.children).forEach((el) => el.classList.remove('latest'));
-      terminalLogs.appendChild(linha);
+  function sinalizarBuzzerHud(tipo) {
+    if (!hudBuzzerDot || !hudBuzzerState) { return; }
 
-      while (terminalLogs.children.length > 6) {
-        terminalLogs.removeChild(terminalLogs.firstElementChild);
-      }
-      terminalLogs.scrollTop = terminalLogs.scrollHeight;
+    if (estado.somMudo) {
+      hudBuzzerState.textContent = 'MUDO';
+      return;
     }
 
-    /**
-     * Reflete no painel de atuadores a cor aplicada ao LED 3D (GPIO 2).
-     * Verde = liberado · âmbar = bloqueio · vermelho = acesso negado.
-     */
-    function atualizarLedHud(corHex) {
-      if (!hudLedDot || !hudLedState) return;
+    hudBuzzerDot.classList.add('buzzer-active');
+    hudBuzzerState.textContent = 'ATIVO';
 
-      hudLedDot.classList.remove('led-on', 'led-warn', 'led-erro');
-      const cor = String(corHex).toLowerCase();
+    if (estado.timerBuzzerHud) { clearTimeout(estado.timerBuzzerHud); }
+    estado.timerBuzzerHud = setTimeout(() => {
+      hudBuzzerDot.classList.remove('buzzer-active');
+      hudBuzzerState.textContent = estado.obstaculoAtivo ? 'ALARME' : 'STANDBY';
+    }, tipo === 'erro' ? 320 : 280);
+  }
 
-      if (cor === '#00e676') {
-        hudLedDot.classList.add('led-on');
-        hudLedState.textContent = 'HIGH (3.3V)';
-      } else if (cor === '#ffc107') {
-        hudLedDot.classList.add('led-warn');
-        hudLedState.textContent = 'ALERTA';
-      } else {
-        hudLedDot.classList.add('led-erro');
-        hudLedState.textContent = 'HIGH — NEGADO';
-      }
-    }
+  // ==========================================================================
+  // 6. CONTROLE DA CENA 3D
+  // ==========================================================================
+  function atualizarTotem3D(texto) {
+    textoTotem3d?.setAttribute('value', texto);
+  }
 
-    /** Pisca o indicador do buzzer (GPIO 12) por ~380 ms a cada bipe. */
-    function sinalizarBuzzerHud(tipo) {
-      if (!hudBuzzerDot || !hudBuzzerState) return;
+  function atualizarPlaca3D(placa) {
+    textoPlaca3d?.setAttribute('value', placa);
+  }
 
-      hudBuzzerDot.classList.add('buzzer-active');
-      hudBuzzerState.textContent =
-        tipo === 'ok' ? 'BEEP OK' : tipo === 'erro' ? 'BEEP ERRO' : 'ALARME';
+  function atualizarFeixe(bloqueado) {
+    if (!feixeUltrassonico) { return; }
 
-      if (estado.timerBuzzerHud) clearTimeout(estado.timerBuzzerHud);
-      estado.timerBuzzerHud = setTimeout(() => {
-        hudBuzzerDot.classList.remove('buzzer-active');
-        hudBuzzerState.textContent = estado.somMudo ? 'MUDO' : 'STANDBY';
-      }, 380);
-    }
-  
-    function registrarEventoNodeRed(descricao, payloadObj) {
-      const payloadComTimestamp = {
-        ...payloadObj,
-        timestamp: new Date().toISOString()
-      };
-  
-      const jsonFormatado = JSON.stringify(payloadComTimestamp);
-      console.info('[Node-RED MQTT]', jsonFormatado);
-
-      // Espelha o mesmo payload no console JSON do dock inferior.
-      registrarTerminal(payloadComTimestamp);
-
-      if (!hudListaEventos) return;
-  
-      // Remove o placeholder inicial no primeiro evento
-      const itemVazio = hudListaEventos.querySelector('.hud__log-item--vazio');
-      if (itemVazio) {
-        itemVazio.remove();
-      }
-  
-      const hora = new Date().toLocaleTimeString('pt-BR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
+    if (bloqueado) {
+      feixeUltrassonico.removeAttribute('animation__pulsar');
+      feixeUltrassonico.setAttribute('material', {
+        color: '#ff2d2d',
+        opacity: 0.42,
+        transparent: true,
+        depthWrite: false,
+        side: 'front'
       });
-  
-      const li = document.createElement('li');
-      li.className = 'hud__log-item';
-      li.textContent = `[${hora}] ${descricao} — ${jsonFormatado}`;
-  
-      hudListaEventos.prepend(li);
-  
-      // Mantém os 8 eventos mais recentes para não poluir o HUD em telas menores
-      while (hudListaEventos.children.length > 8) {
-        hudListaEventos.removeChild(hudListaEventos.lastElementChild);
-      }
-    }
-  
-    function atualizarEstadoPainel(statusCss, titulo, detalhe) {
-      if (hudPainel) {
-        hudPainel.dataset.status = statusCss; // neutro | autorizado | negado | bloqueio
-      }
-      if (hudStatus) {
-        hudStatus.textContent = titulo;
-      }
-      if (hudStatusDetalhe) {
-        hudStatusDetalhe.textContent = detalhe;
-      }
-    }
-  
-    // ==========================================================================
-    // 6. CONTROLE DOS ATUADORES E ELEMENTOS 3D (A-FRAME)
-    // ==========================================================================
-    function atualizarLed3D(corHex) {
-      ledStatus?.setAttribute('material', {
-        color: corHex,
-        emissive: corHex,
-        emissiveIntensity: 1.4,
-        roughness: 0.4,
-        metalness: 0.0
+    } else {
+      feixeUltrassonico.setAttribute('material', {
+        color: '#4cd137',
+        opacity: 0.13,
+        transparent: true,
+        depthWrite: false,
+        side: 'front'
       });
-
-      // Espelha a cor no indicador do painel de atuadores.
-      atualizarLedHud(corHex);
-    }
-  
-    function atualizarTotem3D(texto) {
-      textoTotem3d?.setAttribute('value', texto);
-    }
-  
-    function atualizarPlaca3D(placa) {
-      textoPlaca3d?.setAttribute('value', placa);
-    }
-  
-    function atualizarFeixeUltrassonico(bloqueado) {
-      if (!feixeUltrassonico) return;
-  
-      if (bloqueado) {
-        feixeUltrassonico.removeAttribute('animation__pulsar');
-        feixeUltrassonico.setAttribute('material', {
-          color: '#ff5252',
-          opacity: 0.45,
-          transparent: true,
-          depthWrite: false,
-          side: 'front'
-        });
-      } else {
-        feixeUltrassonico.setAttribute('material', {
-          color: '#00e5ff',
-          opacity: 0.12,
-          transparent: true,
-          depthWrite: false,
-          side: 'front'
-        });
-        feixeUltrassonico.setAttribute(
-          'animation__pulsar',
-          'property: material.opacity; from: 0.06; to: 0.20; dur: 1400; dir: alternate; loop: true; easing: easeInOutSine'
-        );
-      }
-    }
-  
-    function animarVeiculo(destinoZ, duracaoMs = 2200) {
-      if (!veiculo) return;
-      veiculo.removeAttribute('animation__deslocar');
-      veiculo.setAttribute('animation__deslocar', {
-        property: 'position',
-        to: `-0.70 0 ${destinoZ}`,
-        dur: duracaoMs,
-        easing: 'easeInOutQuad'
-      });
-    }
-  
-    function reposicionarVeiculoImediato() {
-      if (!veiculo) return;
-      veiculo.removeAttribute('animation__deslocar');
-      veiculo.setAttribute('position', '-0.70 0 -3.10');
-    }
-  
-    function abrirCancela3D() {
-      if (!estado.cancelaAberta) {
-        bracoCancela?.emit('cancela-abrir');
-        estado.cancelaAberta = true;
-      }
-    }
-  
-    function fecharCancela3D() {
-      if (estado.cancelaAberta) {
-        bracoCancela?.emit('cancela-fechar');
-        estado.cancelaAberta = false;
-      }
-    }
-  
-    // ==========================================================================
-    // 7. ROTINA ANTI-ESMAGAMENTO (SENSOR HC-SR04 < 5 CM)
-    // ==========================================================================
-    function limparTimersCancela() {
-      if (estado.timerFechamento) {
-        clearTimeout(estado.timerFechamento);
-        estado.timerFechamento = null;
-      }
-      if (estado.timerReavaliacao) {
-        clearInterval(estado.timerReavaliacao);
-        estado.timerReavaliacao = null;
-      }
-    }
-  
-    function tentarFecharCancelaComSeguranca() {
-      // Verifica leitura do sensor ultrassônico HC-SR04 antes de acionar o servo SG90
-      if (estado.obstaculoAtivo) {
-        estado.aguardandoFechamento = true;
-        acionarBloqueioAntiEsmagamento(3.2);
-        return;
-      }
-  
-      estado.aguardandoFechamento = false;
-      fecharCancela3D();
-      atualizarLed3D('#00e676');
-      atualizarTotem3D('APROXIME');
-      atualizarEstadoPainel(
-        'neutro',
-        'AGUARDANDO',
-        'Via livre confirmada pelo HC-SR04. Cancela fechada.'
+      feixeUltrassonico.setAttribute(
+        'animation__pulsar',
+        'property: material.opacity; from: 0.07; to: 0.20; dur: 1400; dir: alternate; loop: true; easing: easeInOutSine'
       );
-      atualizarMetrica(hudDistancia, '132 cm');
+    }
+  }
+
+  function animarVeiculo(destinoZ, duracaoMs = 1800) {
+    if (!veiculo) { return; }
+    veiculo.removeAttribute('animation__deslocar');
+    veiculo.setAttribute('animation__deslocar', {
+      property: 'position',
+      to: `-0.70 0 ${destinoZ}`,
+      dur: duracaoMs,
+      easing: 'easeInOutQuad'
+    });
+  }
+
+  function reposicionarVeiculo() {
+    if (!veiculo) { return; }
+    veiculo.removeAttribute('animation__deslocar');
+    veiculo.setAttribute('position', '-0.70 0 -3.10');
+  }
+
+  function limparTimerFechamento() {
+    if (estado.timerFechamento) {
+      clearTimeout(estado.timerFechamento);
+      estado.timerFechamento = null;
+    }
+  }
+
+  // ==========================================================================
+  // 7. ABERTURA / FECHAMENTO E TRAVA ANTI-ESMAGAMENTO
+  // ==========================================================================
+  function abrirCancela(origem) {
+    limparTimerFechamento();
+    estado.aguardandoFechamento = true;
+
+    if (!estado.cancelaAberta) {
+      bracoCancela?.emit('cancela-abrir');
+      estado.cancelaAberta = true;
+    }
+
+    atualizarStatus(
+      'aberta',
+      'CANCELA ABERTA',
+      `Acesso liberado por ${origem}. Fechamento automático em 2 s se a via estiver livre.`
+    );
+    atualizarLed('#00e676');
+    atualizarTotem3D('LIBERADO');
+    atualizarDistancia(54.0);
+    atualizarFeixe(false);
+    tocarBuzzer('ok');
+  }
+
+  /**
+   * Fecha a cancela com verificação do HC-SR04. Se houver obstáculo, mantém
+   * o braço aberto e aciona a trava anti-esmagamento.
+   */
+  function fecharCancelaComSeguranca(origem = 'automática') {
+    if (estado.obstaculoAtivo) {
+      estado.aguardandoFechamento = estado.cancelaAberta;
+      acionarObstaculo(3.2);
+      return false;
+    }
+
+    limparTimerFechamento();
+    estado.aguardandoFechamento = false;
+
+    if (estado.cancelaAberta) {
+      bracoCancela?.emit('cancela-fechar');
+      estado.cancelaAberta = false;
+    }
+
+    atualizarStatus('fechada', 'CANCELA FECHADA', 'Via livre. Cancela fechada e sistema pronto.');
+    atualizarLed('#334155');
+    atualizarTotem3D('APROXIME');
+    atualizarDistancia(54.0);
+    atualizarFeixe(false);
+    atualizarMetrica(hudEvento, 'cancela_fechada');
+    if (hudBuzzerState && !estado.obstaculoAtivo) { hudBuzzerState.textContent = 'STANDBY'; }
+
+    registrarPayload({
+      topico: 'ctw/cancela/eventos',
+      evento: 'cancela_fechada'
+    });
+    return true;
+  }
+
+  /** Agenda o fechamento automático 2 s após a abertura. */
+  function agendarFechamentoAutomatico() {
+    limparTimerFechamento();
+    estado.timerFechamento = setTimeout(() => {
+      estado.timerFechamento = null;
+      fecharCancelaComSeguranca('temporizada');
+    }, 2000);
+  }
+
+  function acionarObstaculo(distanciaCm = 3.2) {
+    estado.obstaculoAtivo = true;
+
+    // Cancela o fechamento agendado; a trava assume o controle.
+    if (estado.timerFechamento) {
+      clearTimeout(estado.timerFechamento);
+      estado.timerFechamento = null;
+    }
+    estado.aguardandoFechamento = estado.cancelaAberta;
+
+    atualizarDistancia(distanciaCm);
+    atualizarStatus(
+      'bloqueio',
+      'BLOQUEIO ANTI-ESMAGAMENTO',
+      `Objeto a ${distanciaCm.toFixed(1)} cm (< 5,0 cm). Fechamento bloqueado até a via ser liberada.`
+    );
+    atualizarLed('#fbbf24');
+    atualizarTotem3D('BLOQUEIO');
+    atualizarFeixe(true);
+    atualizarMetrica(hudEvento, 'objeto_bloqueando');
+
+    if (hudAlerta) { hudAlerta.hidden = false; }
+    if (hudAlertaTexto) {
+      hudAlertaTexto.textContent =
+        `Objeto detectado a ${distanciaCm.toFixed(1)} cm (< 5,0 cm) — fechamento da cancela bloqueado.`;
+    }
+
+    iniciarAlarmeContinuo();
+
+    registrarPayload({
+      topico: 'ctw/cancela/alertas',
+      alerta: 'objeto_bloqueando'
+    });
+  }
+
+  function liberarObstaculo() {
+    estado.obstaculoAtivo = false;
+    pararAlarmeContinuo();
+
+    if (hudAlerta) { hudAlerta.hidden = true; }
+    if (hudBuzzerDot) { hudBuzzerDot.classList.remove('buzzer-active'); }
+    if (hudBuzzerState) { hudBuzzerState.textContent = 'STANDBY'; }
+
+    atualizarDistancia(54.0);
+    atualizarFeixe(false);
+
+    const precisaFechar = estado.cancelaAberta || estado.aguardandoFechamento;
+    if (precisaFechar) {
+      // publicarCancelaFechada = true: o braço vai para 0° e o evento é logado.
+      fecharCancelaComSeguranca('manual');
+    } else {
+      // Braço já estava em 0°: ainda assim registra o fechamento, como o
+      // firmware do ESP32 faz ao fim do ciclo (tópico ctw/cancela/eventos).
+      atualizarStatus('fechada', 'CANCELA FECHADA', 'Zona do sensor desobstruída. Via livre.');
+      atualizarLed('#334155');
+      atualizarTotem3D('APROXIME');
       atualizarMetrica(hudEvento, 'cancela_fechada');
-  
-      registrarEventoNodeRed('Cancela fechada automaticamente', {
+      registrarPayload({
         topico: 'ctw/cancela/eventos',
         evento: 'cancela_fechada',
-        distancia_cm: 132
+        distancia_cm: 54.0
       });
     }
-  
-    function acionarBloqueioAntiEsmagamento(distanciaCm = 3.2) {
-      estado.obstaculoAtivo = true;
-  
-      // Interrompe fechamento automático se estiver agendado
-      if (estado.timerFechamento) {
-        clearTimeout(estado.timerFechamento);
-        estado.timerFechamento = null;
-        estado.aguardandoFechamento = true;
-      }
-  
-      // Atualiza HUD e Alerta Crítico
-      if (hudAlerta) {
-        hudAlerta.hidden = false;
-      }
-      if (hudAlertaTexto) {
-        hudAlertaTexto.textContent = `Objeto detectado a ${distanciaCm.toFixed(1)} cm (< 5 cm) — fechamento da cancela bloqueado.`;
-      }
-  
-      atualizarEstadoPainel(
-        'bloqueio',
-        'BLOQUEADO',
-        'Proteção anti-esmagamento ativa! Remova o obstáculo sob a cancela.'
-      );
-      atualizarMetrica(hudDistancia, `${distanciaCm.toFixed(1)} cm`);
-      atualizarMetrica(hudEvento, 'objeto_bloqueando');
-  
-      // Atualiza Cena 3D e Buzzer
-      atualizarLed3D('#ffc107');
-      atualizarTotem3D('BLOQUEIO');
-      atualizarFeixeUltrassonico(true);
-      iniciarAlarmeContinuo();
-  
-      registrarEventoNodeRed('Bloqueio anti-esmagamento acionado', {
-        topico: 'ctw/cancela/alertas',
-        alerta: 'objeto_bloqueando',
-        distancia_cm: distanciaCm,
-        cancela_aberta: estado.cancelaAberta
+  }
+
+  // ==========================================================================
+  // 8. AÇÕES DOS BOTÕES
+  // ==========================================================================
+  function executarAcessoAutorizado(chaveTag, origem) {
+    if (estado.obstaculoAtivo) {
+      acionarObstaculo(3.2);
+      return;
+    }
+
+    const credencial = TAGS_AUTORIZADAS[chaveTag];
+    if (!credencial) { return; }
+
+    reposicionarVeiculo();
+    atualizarPlaca3D(PLACA_VALIDA);
+    atualizarMetrica(hudPlaca, PLACA_VALIDA);
+    atualizarMetrica(hudRfid, credencial.tag);
+    atualizarMetrica(hudEvento, 'acesso_permitido');
+
+    abrirCancela(origem);
+    animarVeiculo(2.30, 1800);
+
+    registrarPayload({
+      topico: 'ctw/cancela/eventos',
+      evento: 'acesso_permitido',
+      tag: credencial.tag,
+      placa_lpr: PLACA_VALIDA,
+      metodo: origem
+    });
+
+    agendarFechamentoAutomatico();
+  }
+
+  function simularTag1() {
+    executarAcessoAutorizado('tag1', 'RFID (Tag 1)');
+  }
+
+  function simularTag2() {
+    executarAcessoAutorizado('tag2', 'RFID (Tag 2)');
+  }
+
+  /** Destaca o campo de visão da câmera LPR por alguns instantes. */
+  function destacarCampoLpr() {
+    if (!campoVisaoLpr) { return; }
+    campoVisaoLpr.setAttribute('material', {
+      color: '#00e676',
+      opacity: 0.24,
+      transparent: true,
+      depthWrite: false,
+      side: 'double',
+      emissive: '#00e676',
+      emissiveIntensity: 0.5
+    });
+    setTimeout(() => {
+      campoVisaoLpr.setAttribute('material', {
+        color: '#ffd54f',
+        opacity: 0.07,
+        transparent: true,
+        depthWrite: false,
+        side: 'double',
+        emissive: '#000000',
+        emissiveIntensity: 0.0
       });
-  
-      // Loop de supervisão contínua (reavalia a cada 2s enquanto houver bloqueio)
-      if (!estado.timerReavaliacao) {
-        estado.timerReavaliacao = setInterval(() => {
-          if (!estado.obstaculoAtivo) {
-            clearInterval(estado.timerReavaliacao);
-            estado.timerReavaliacao = null;
-            if (estado.aguardandoFechamento) {
-              tentarFecharCancelaComSeguranca();
+    }, 1800);
+  }
+
+  function simularLeituraPlaca() {
+    if (estado.lprEmAndamento) { return; }
+    estado.lprEmAndamento = true;
+
+    reposicionarVeiculo();
+    atualizarPlaca3D(PLACA_VALIDA);
+    atualizarMetrica(hudPlaca, PLACA_VALIDA);
+    atualizarMetrica(hudEvento, 'placa_reconhecida');
+    destacarCampoLpr();
+
+    registrarPayload({
+      topico: 'ctw/cancela/eventos',
+      evento: 'placa_reconhecida',
+      placa_lpr: PLACA_VALIDA,
+      confianca: 0.98
+    });
+
+    setTimeout(() => {
+      estado.lprEmAndamento = false;
+      if (!estado.obstaculoAtivo) {
+        executarAcessoAutorizado('tag1', 'LPR + RFID');
+      }
+    }, 900);
+  }
+
+  function simularTagInvalida() {
+    limparTimerFechamento();
+    estado.aguardandoFechamento = false;
+
+    // Garante o braço fechado sem publicar um fechamento extra.
+    if (estado.cancelaAberta) {
+      bracoCancela?.emit('cancela-fechar');
+      estado.cancelaAberta = false;
+    }
+
+    reposicionarVeiculo();
+    atualizarPlaca3D(PLACA_INVALIDA);
+    atualizarMetrica(hudPlaca, PLACA_INVALIDA);
+    atualizarMetrica(hudRfid, TAG_INVALIDA.tag);
+    atualizarMetrica(hudEvento, 'acesso_negado');
+    atualizarDistancia(54.0);
+    atualizarFeixe(false);
+
+    atualizarStatus(
+      'negado',
+      'CANCELA FECHADA',
+      'Acesso negado: tag não cadastrada. O braço permanece em 0°.'
+    );
+    atualizarLed('#ef4444');
+    atualizarTotem3D('NEGADO');
+
+    if (hudAlerta) { hudAlerta.hidden = true; }
+    tocarBuzzer('erro');
+
+    registrarPayload({
+      topico: 'ctw/cancela/eventos',
+      evento: 'acesso_negado',
+      tag: TAG_INVALIDA.tag,
+      placa_lpr: PLACA_INVALIDA
+    });
+  }
+
+  // ==========================================================================
+  // 9. INSPEÇÃO DOS COMPONENTES 3D (RAYCASTING)
+  // ==========================================================================
+  function exibirDetalhesComponente(chave) {
+    const detalhe = DETALHES_COMPONENTES[chave];
+    if (!detalhe) { return; }
+
+    if (infoTitulo) { infoTitulo.textContent = `Prototipagem IoT — ${detalhe.nome}`; }
+    if (infoDesc) { infoDesc.textContent = detalhe.descricao; }
+
+    if (infoComponente && infoComponenteTitulo && infoComponenteSpecs) {
+      infoComponente.hidden = false;
+      infoComponenteTitulo.textContent = `Componente selecionado: ${detalhe.nome}`;
+      infoComponenteSpecs.innerHTML = '';
+      detalhe.specs.forEach((spec) => {
+        const li = document.createElement('li');
+        li.textContent = spec;
+        infoComponenteSpecs.appendChild(li);
+      });
+    }
+  }
+
+  function configurarInspecao3D() {
+    if (typeof THREE === 'undefined') { return; }
+
+    const canvas = cena?.querySelector('canvas.a-canvas');
+    if (!canvas) {
+      setTimeout(configurarInspecao3D, 500);
+      return;
+    }
+
+    let inicioX = 0;
+    let inicioY = 0;
+
+    canvas.addEventListener('pointerdown', (evento) => {
+      inicioX = evento.clientX;
+      inicioY = evento.clientY;
+    });
+
+    canvas.addEventListener('pointerup', (evento) => {
+      // Ignora arrastar/olhar: só trata como clique se o dedo quase não moveu.
+      if (Math.abs(evento.clientX - inicioX) > 8 || Math.abs(evento.clientY - inicioY) > 8) {
+        return;
+      }
+
+      const camera = cena.camera;
+      if (!camera) { return; }
+
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((evento.clientX - rect.left) / rect.width) * 2 - 1,
+        -((evento.clientY - rect.top) / rect.height) * 2 + 1
+      );
+
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, camera);
+
+      const alvos = Array.from(document.querySelectorAll('[data-componente]'))
+        .map((el) => el.object3D)
+        .filter(Boolean);
+
+      const intersecoes = raycaster.intersectObjects(alvos, true);
+
+      // Percorre TODAS as interseções: feixes translúcidos e cones de visão são
+      // marcados com data-ignorar-inspecao para não "roubar" o clique.
+      for (const intersecao of intersecoes) {
+        let objeto = intersecao.object;
+        let componente = null;
+
+        while (objeto) {
+          const el = objeto.el;
+          if (el && el.dataset) {
+            if (el.dataset.ignorarInspecao !== undefined) { break; }
+            if (el.dataset.componente) {
+              componente = el.dataset.componente;
+              break;
             }
           }
-        }, 2000);
+          objeto = objeto.parent;
+        }
+
+        if (componente) {
+          exibirDetalhesComponente(componente);
+          return;
+        }
       }
+    });
+  }
+
+  // ==========================================================================
+  // 10. CONEXÃO WEBAR / MARCADOR HIRO
+  // ==========================================================================
+  function configurarStatusConexao() {
+    if (app.modo === 'inspecao') {
+      if (hudConexao) { hudConexao.dataset.estado = 'conectado'; }
+      if (hudConexaoTexto) { hudConexaoTexto.textContent = 'Inspeção 3D ativa'; }
+      return;
     }
-  
-    function liberarObstaculo() {
-      estado.obstaculoAtivo = false;
-      pararAlarmeContinuo();
-  
-      if (hudAlerta) {
-        hudAlerta.hidden = true;
+
+    if (marcador) {
+      marcador.addEventListener('markerFound', () => {
+        if (hudConexao) { hudConexao.dataset.estado = 'conectado'; }
+        if (hudConexaoTexto) { hudConexaoTexto.textContent = 'Marcador Hiro detectado'; }
+        if (hudAviso) { hudAviso.hidden = true; }
+      });
+
+      marcador.addEventListener('markerLost', () => {
+        if (hudConexao) { hudConexao.dataset.estado = 'inicializando'; }
+        if (hudConexaoTexto) { hudConexaoTexto.textContent = 'Procurando marcador Hiro…'; }
+      });
+    }
+
+    cena?.addEventListener('loaded', () => {
+      if (app.modo === 'ar' && hudConexao?.dataset.estado === 'inicializando') {
+        if (hudConexaoTexto) { hudConexaoTexto.textContent = 'Aponte para o marcador Hiro'; }
       }
-  
-      atualizarFeixeUltrassonico(false);
-      atualizarMetrica(hudDistancia, '48 cm');
-  
-      if (estado.aguardandoFechamento) {
-        tentarFecharCancelaComSeguranca();
-      } else if (estado.cancelaAberta) {
-        atualizarLed3D('#00e676');
-        atualizarTotem3D('LIBERADO');
-        atualizarEstadoPainel(
-          'autorizado',
-          'LIBERADO',
-          'Obstáculo removido. Fechamento automático retomado.'
-        );
-        estado.timerFechamento = setTimeout(tentarFecharCancelaComSeguranca, 2000);
+    });
+  }
+
+  // ==========================================================================
+  // 11. INICIALIZAÇÃO
+  // ==========================================================================
+  btnTag1?.addEventListener('click', simularTag1);
+  btnTag2?.addEventListener('click', simularTag2);
+  btnLerPlaca?.addEventListener('click', simularLeituraPlaca);
+  btnNaoCadastrada?.addEventListener('click', simularTagInvalida);
+  btnObstaculo?.addEventListener('click', () => acionarObstaculo(3.2));
+  btnLiberar?.addEventListener('click', liberarObstaculo);
+
+  // Controle do áudio real do buzzer (o restante da simulação continua igual).
+  // "Buzzer Ativo" / "Buzzer Mudo": muta apenas o som, a lógica não muda.
+  if (btnMute) {
+    btnMute.addEventListener('click', () => {
+      estado.somMudo = !estado.somMudo;
+      btnMute.classList.toggle('muted', estado.somMudo);
+      btnMute.setAttribute('aria-pressed', String(estado.somMudo));
+      btnMute.title = estado.somMudo
+        ? 'Buzzer silenciado — clique para ativar'
+        : 'Buzzer ativo — clique para silenciar';
+
+      const rotulo = document.getElementById('mute-label');
+      if (rotulo) { rotulo.textContent = estado.somMudo ? 'Buzzer Mudo' : 'Buzzer Ativo'; }
+
+      if (estado.somMudo) {
+        pararAlarmeContinuo();
+        if (hudBuzzerState) { hudBuzzerState.textContent = 'MUDO'; }
       } else {
-        atualizarLed3D('#00e676');
-        atualizarTotem3D('APROXIME');
-        atualizarEstadoPainel(
-          'neutro',
-          'AGUARDANDO',
-          'Zona do sensor HC-SR04 desobstruída.'
-        );
-        atualizarMetrica(hudEvento, 'via_liberada');
+        if (hudBuzzerState) { hudBuzzerState.textContent = 'STANDBY'; }
+        if (estado.obstaculoAtivo) { iniciarAlarmeContinuo(); }
       }
-    }
-  
-    // ==========================================================================
-    // 8. AÇÕES DOS BOTÕES DE SIMULAÇÃO DO HUD
-    // ==========================================================================
-    function simularAcessoAutorizado() {
-      if (estado.obstaculoAtivo) {
-        acionarBloqueioAntiEsmagamento(3.2);
-        return;
-      }
-  
-      limparTimersCancela();
-  
-      // Seleciona o próximo veículo cadastrado e reinicia posição na entrada
-      const veiculoAtual = VEICULOS_AUTORIZADOS[estado.indiceVeiculo];
-      estado.indiceVeiculo = (estado.indiceVeiculo + 1) % VEICULOS_AUTORIZADOS.length;
-  
-      reposicionarVeiculoImediato();
-  
-      // Atualiza HUD com dupla autenticação (RFID + LPR)
-      atualizarEstadoPainel(
-        'autorizado',
-        'LIBERADO',
-        `Credencial validada (${veiculoAtual.motorista}). Cancela aberta.`
-      );
-      atualizarMetrica(hudPlaca, veiculoAtual.placa);
-      atualizarMetrica(hudDistancia, '48 cm');
-      atualizarMetrica(hudRfid, veiculoAtual.uid);
-      atualizarMetrica(hudEvento, 'acesso_permitido');
-  
-      // Atualiza Cena 3D e Áudio
-      atualizarPlaca3D(veiculoAtual.placa);
-      atualizarTotem3D('LIBERADO');
-      atualizarLed3D('#00e676');
-      abrirCancela3D();
-      tocarBuzzer('ok');
-  
-      // Move o veículo através da cancela até a área interna
-      setTimeout(() => {
-        animarVeiculo(2.30, 2400);
-      }, 350);
-  
-      registrarEventoNodeRed(`Acesso autorizado (${veiculoAtual.placa})`, {
-        topico: 'ctw/cancela/eventos',
-        evento: 'acesso_permitido',
-        uid: veiculoAtual.uid,
-        placa_lpr: veiculoAtual.placa,
-        distancia_cm: 48
-      });
-  
-      // Agenda fechamento automático após passagem do veículo
-      estado.aguardandoFechamento = true;
-      estado.timerFechamento = setTimeout(() => {
-        tentarFecharCancelaComSeguranca();
-      }, 3200);
-    }
-  
-    function simularAcessoNegado() {
-      limparTimersCancela();
-  
-      if (!estado.obstaculoAtivo) {
-        fecharCancela3D();
-        reposicionarVeiculoImediato();
-      }
-  
-      atualizarEstadoPainel(
-        'negado',
-        'NEGADO',
-        'Tag RFID ou placa LPR não autorizada no banco de dados.'
-      );
-      atualizarMetrica(hudPlaca, VEICULO_NAO_CADASTRADO.placa);
-      atualizarMetrica(hudDistancia, estado.obstaculoAtivo ? '3.2 cm' : '42 cm');
-      atualizarMetrica(hudRfid, VEICULO_NAO_CADASTRADO.uid);
-      atualizarMetrica(hudEvento, 'acesso_negado');
-  
-      atualizarPlaca3D(VEICULO_NAO_CADASTRADO.placa);
-      atualizarTotem3D('NEGADO');
-      atualizarLed3D('#d32f2f');
-      tocarBuzzer('erro');
-  
-      registrarEventoNodeRed(`Acesso negado (${VEICULO_NAO_CADASTRADO.placa})`, {
-        topico: 'ctw/cancela/eventos',
-        evento: 'acesso_negado',
-        uid: VEICULO_NAO_CADASTRADO.uid,
-        placa_lpr: VEICULO_NAO_CADASTRADO.placa
-      });
-    }
-  
-    function alternarObstaculo() {
-      if (estado.obstaculoAtivo) {
-        liberarObstaculo();
-      } else {
-        acionarBloqueioAntiEsmagamento(3.2);
-      }
-    }
-  
-    function resetarSistema() {
-      limparTimersCancela();
-      pararAlarmeContinuo();
-  
-      estado.obstaculoAtivo = false;
-      estado.aguardandoFechamento = false;
-  
-      // Restaura Cena 3D
-      fecharCancela3D();
-      reposicionarVeiculoImediato();
-      atualizarLed3D('#00e676');
-      atualizarTotem3D('APROXIME');
-      atualizarPlaca3D('ABC-1D23');
-      atualizarFeixeUltrassonico(false);
-  
-      // Restaura HUD
-      if (hudAlerta) {
-        hudAlerta.hidden = true;
-      }
-  
-      atualizarEstadoPainel(
-        'neutro',
-        'AGUARDANDO',
-        'Aproxime o veículo do leitor RFID.'
-      );
-  
-      atualizarMetrica(hudPlaca, '—', true);
-      atualizarMetrica(hudDistancia, '— cm', true);
-      atualizarMetrica(hudRfid, '—', true);
-      atualizarMetrica(hudEvento, '—', true);
-  
-      if (hudListaEventos) {
-        hudListaEventos.innerHTML =
-          '<li class="hud__log-item hud__log-item--vazio">Nenhum evento registrado nesta sessão.</li>';
-      }
-    }
-  
-    // ==========================================================================
-    // 9. MONITORAMENTO DE CONEXÃO WEBAR / MARCADOR HIRO
-    // ==========================================================================
-    function configurarStatusConexao() {
-      if (app.modo === 'inspecao') {
-        if (hudConexao) hudConexao.dataset.estado = 'conectado';
-        if (hudConexaoTexto) hudConexaoTexto.textContent = 'Inspeção 3D ativa';
-        return;
-      }
-  
-      if (marcador) {
-        marcador.addEventListener('markerFound', () => {
-          if (hudConexao) hudConexao.dataset.estado = 'conectado';
-          if (hudConexaoTexto) hudConexaoTexto.textContent = 'Marcador Hiro detectado';
-          if (hudAviso) hudAviso.hidden = true;
-        });
-  
-        marcador.addEventListener('markerLost', () => {
-          if (hudConexao) hudConexao.dataset.estado = 'inicializando';
-          if (hudConexaoTexto) hudConexaoTexto.textContent = 'Procurando marcador Hiro…';
-        });
-      }
-  
-      // Fallback informativo caso a cena A-Frame finalize o carregamento
-      cena?.addEventListener('loaded', () => {
-        if (app.modo === 'ar' && hudConexao?.dataset.estado === 'inicializando') {
-          if (hudConexaoTexto) hudConexaoTexto.textContent = 'Aponte para o marcador Hiro';
-        }
-      });
-    }
-  
-    // ==========================================================================
-    // 10. REGISTRO DE LISTENERS E INICIALIZAÇÃO
-    // ==========================================================================
-    btnAutorizado?.addEventListener('click', simularAcessoAutorizado);
-    btnNegado?.addEventListener('click', simularAcessoNegado);
-    btnObstaculo?.addEventListener('click', alternarObstaculo);
-    btnReset?.addEventListener('click', resetarSistema);
+    });
+  }
 
-    // Controle de áudio do buzzer (o estado visual continua funcionando).
-    if (btnMute) {
-      btnMute.addEventListener('click', () => {
-        estado.somMudo = !estado.somMudo;
-        btnMute.classList.toggle('muted', estado.somMudo);
-        btnMute.setAttribute('aria-pressed', String(estado.somMudo));
+  // Estado inicial coerente com a cena fechada.
+  atualizarStatus('fechada', 'CANCELA FECHADA', 'Aproxime o veículo do leitor RFID.');
+  atualizarLed('#334155');
+  atualizarDistancia(54.0);
+  atualizarFeixe(false);
+  atualizarTotem3D('APROXIME');
+  atualizarPlaca3D(PLACA_VALIDA);
 
-        const rotulo = document.getElementById('mute-label');
-        if (rotulo) {
-          rotulo.textContent = estado.somMudo ? 'Buzzer mudo' : 'Buzzer ativo';
-        }
+  registrarPayload({ topico: 'ctw/cancela/status', status: 'online' });
 
-        if (estado.somMudo) {
-          pararAlarmeContinuo();
-          if (hudBuzzerState) hudBuzzerState.textContent = 'MUDO';
-        } else {
-          if (hudBuzzerState) hudBuzzerState.textContent = 'STANDBY';
-          if (estado.obstaculoAtivo) iniciarAlarmeContinuo();
-        }
-      });
-    }
-
-    // Estado inicial coerente com a cena (LED verde, sem leitura de distância).
-    atualizarLedHud('#00e676');
-    atualizarBarraDistancia('— cm', true);
-    registrarTerminal({ topico: 'ctw/cancela/status', status: 'online' });
-
-    configurarStatusConexao();
-  });
+  configurarStatusConexao();
+  configurarInspecao3D();
+});
